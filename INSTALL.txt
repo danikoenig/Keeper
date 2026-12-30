@@ -1,4 +1,4 @@
-KEEPER 0.1.0 - TEST VERSION (macOS, Apple Silicon)
+KEEPER 0.1.1 - TEST VERSION (macOS, Apple Silicon)
 by Dani Koenig
 
 Double-click Keeper-Installer.pkg, then restart your DAW and rescan plug-ins.

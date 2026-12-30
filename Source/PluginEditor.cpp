@@ -111,7 +111,11 @@ void TapeView::paint (Graphics& g)
                     r.withTrimmedTop (strip).withTrimmedBottom (24), Justification::centred, false);
         g.setColour (T.textDim);
         g.setFont (ed.lnf.F (11.0f, false));
-        g.drawText (in ? "No sound arriving? Check the sidechain input of KEEPER in your DAW, or drop an audio file here." : "Or drop an audio file here.",
+        const PluginHostType host;
+        const String how = host.isBitwigStudio() ? "Bitwig: click the sidechain icon on the KEEPER device and choose your synth track. Or drop an audio file here."
+                         : host.isAbletonLive()  ? "Ableton: open the sidechain section of the KEEPER device and choose your synth track. Or drop an audio file here."
+                                                 : "No sound arriving? Choose the sidechain input of KEEPER in your DAW, or drop an audio file here.";
+        g.drawText (how,
                     r.withTrimmedTop (strip + 28), Justification::centred, false);
         return;
     }
@@ -450,7 +454,7 @@ KeeperEditor::KeeperEditor (KeeperProcessor& p)
     setLookAndFeel (&lnf);
     addAndMakeVisible (content);
     for (Component* c : std::initializer_list<Component*> { &tapeView, &grid, &sound, &menuBtn, &keepBtn, &clearTapeBtn, &allBtn, &ownBtn, &clearPadBtn,
-                                                            &keepAllBtn, &clearAllBtn, &dragKit,
+                                                            &keepAllBtn, &clearAllBtn, &dragKit, &followBtn,
                                                             &listen, &hold, &mono, &sens, &att, &dec, &sus, &rel, &pitch, &level, &vel, &outK })
         content.addAndMakeVisible (c);
     sens.bind ("sens"); vel.bind ("vel"); outK.bind ("out");
@@ -466,6 +470,7 @@ KeeperEditor::KeeperEditor (KeeperProcessor& p)
     grid.setBounds (padsR.getX() + 14, padsR.getY() + 16, padsR.getWidth() - 28, padsR.getHeight() - 68);
     dragKit.setBounds (padsR.getX() + 14, padsR.getBottom() - 40, 180, 28);
     clearAllBtn.setBounds (padsR.getRight() - 144, padsR.getBottom() - 40, 130, 28);
+    followBtn.setBounds (padsR.getX() + 14 + 190, padsR.getBottom() - 40, 130, 28);
     keepAllBtn.setBounds (tapeR.getRight() - 364, ty + 4, 120, 52);
     sound.setBounds (soundR.getX() + 14, soundR.getY() + 16, soundR.getWidth() - 28, 180);
     const int sx = soundR.getX() + 14, sy = soundR.getY() + 214;
@@ -492,6 +497,11 @@ KeeperEditor::KeeperEditor (KeeperProcessor& p)
         bindPad();
     };
     clearPadBtn.onClick = [this] { proc.clearPad (proc.uiPad); };
+    lastMidiHit = proc.midiHit.load();
+    followAtt = std::make_unique<ParameterAttachment> (*P ("follow"), [this] (float v) { followBtn.getProperties().set ("on", v > 0.5f); followBtn.repaint(); });
+    followAtt->sendInitialUpdate();
+    followBtn.onClick = [this] { followAtt->setValueAsCompleteGesture (proc.val ("follow") > 0.5f ? 0.0f : 1.0f); };
+    followBtn.setTooltip ("On: the pad you play by MIDI is selected, so its sound and envelope show on the right");
     keepAllBtn.onClick = [this] { proc.keepAll(); };
     clearAllBtn.onClick = [this] { for (int i = 0; i < numPads; ++i) proc.clearPad (i); };
     keepAllBtn.setTooltip ("Puts every new sound on the tape on the free pads, in the order you played them");
@@ -565,6 +575,12 @@ void KeeperEditor::timerCallback()
 {
     const int t = roundToInt (proc.val ("theme"));
     if (t != theme) { theme = t; lnf.setTheme (&KeeperColours::themeFor (t)); sendLookAndFeelChange(); content.repaint(); }
+    if (const int hit = proc.midiHit.load(); hit != lastMidiHit)
+    {
+        // nicht umschalten, waehrend an einem Regler gezogen wird
+        if (proc.val ("follow") < 0.5f) lastMidiHit = hit;
+        else if (! ModifierKeys::getCurrentModifiers().isAnyMouseButtonDown()) { lastMidiHit = hit; proc.uiPad = hit % numPads; }
+    }
     if (proc.uiPad != lastPad || (proc.val (pad (proc.uiPad, "own")) > 0.5f) != lastOwn || proc.version.load() != lastVersion)
     {
         lastVersion = proc.version.load();

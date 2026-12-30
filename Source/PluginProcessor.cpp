@@ -10,8 +10,8 @@ AudioProcessorValueTreeState::ParameterLayout KeeperProcessor::createLayout()
     auto pid = [] (const String& s) { return ParameterID { s, 1 }; };
     auto ms = [] (float v, int) { return v < 1000.0f ? String (v, v < 10.0f ? 1 : 0) + " ms" : String (v * 0.001f, 2) + " s"; };
     auto pct = [] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; };
-    auto db = [] (float v, int) { return v <= -59.9f ? String ("-inf") : String (v, 1) + " dB"; };
-    auto st = [] (float v, int) { return (v > 0.0f ? "+" : "") + String (v, 2) + " st"; };
+    auto db = [] (float v, int) { return v <= -59.9f ? String ("-inf") : String (std::abs (v) < 0.05f ? 0.0f : v, 1) + " dB"; };
+    auto st = [] (float v, int) { return (v >= 0.005f ? "+" : "") + String (std::abs (v) < 0.005f ? 0.0f : v, 2) + " st"; };
     auto range = [] (float a, float b, float mid) { NormalisableRange<float> r (a, b); r.setSkewForCentre (mid); return r; };
     auto F = [&] (const String& id, const String& n, NormalisableRange<float> r, float def, std::function<String (float, int)> f)
     { l.add (std::make_unique<AudioParameterFloat> (pid (id), n, r, def, AudioParameterFloatAttributes().withStringFromValueFunction (f))); };
@@ -22,6 +22,7 @@ AudioProcessorValueTreeState::ParameterLayout KeeperProcessor::createLayout()
     F ("sens", "Sensitivity", { 0.0f, 1.0f }, 0.5f, pct);
     B ("hold", "Hold", true);
     B ("mono", "Mono", false);
+    B ("follow", "Auto Select", true);
     F ("vel", "Velocity", { 0.0f, 1.0f }, 0.5f, pct);
     F ("out", "Output", { -24.0f, 12.0f }, 0.0f, db);
     auto env = [&] (std::function<String (const char*)> id, const String& n)
@@ -212,7 +213,10 @@ void KeeperProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi
         {
             if (m.getNoteNumber() == keepNote) keepRequests.fetch_add (1);
             else if (isPositiveAndBelow (p, numPads))
+            {
+                midiHit.store (((midiHit.load() / numPads + 1) & 0xffffff) * numPads + p);
                 start (p, m.getNoteNumber(), 1.0f - pVel->load() * (1.0f - m.getFloatVelocity()), audioPads[(size_t) p]);
+            }
         }
         else if (m.isNoteOff()) { if (isPositiveAndBelow (p, numPads)) stop (p, m.getNoteNumber()); }
         else if (m.isController() && m.getControllerNumber() == 64)

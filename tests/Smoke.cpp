@@ -103,6 +103,15 @@ int main()
     const float own = play (p, 30, on); play (p, 20, off); const float all = play (p, 30, on2); play (p, 20, off2);
     check (own < 0.002f && all > 0.02f, "eigene Huellkurve wirkt nur auf ihr Pad");
 
+    // AUTO SELECT: das per MIDI gespielte Pad erscheint rechts
+    {
+        std::unique_ptr<AudioProcessorEditor> e (p.createEditor());
+        MidiBuffer m4; m4.addEvent (MidiMessage::noteOn (1, 39, 1.0f), 0);
+        p.uiPad = 0; play (p, 2, m4); MessageManager::getInstance()->runDispatchLoopUntil (200);
+        check (p.uiPad == 3, "AUTO SELECT springt auf das gespielte Pad");
+        p.set ("follow", 0.0f); p.uiPad = 0; play (p, 2, m4); MessageManager::getInstance()->runDispatchLoopUntil (200);
+        check (p.uiPad == 0, "AUTO SELECT aus: Auswahl bleibt"); p.set ("follow", 1.0f);
+    }
     // Pads sind Kopien
     const float before = p.getPad (0)->audio.getMagnitude (0, p.getPad (0)->audio.getNumSamples());
     p.clearTape();

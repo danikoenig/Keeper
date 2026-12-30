@@ -5,6 +5,9 @@
 #include <atomic>
 #include <memory>
 #include "Tape.h"
+#if KEEPER_HAS_CLAP
+ #include <clap-juce-extensions/clap-juce-extensions.h>
+#endif
 
 namespace KeeperIds
 {
@@ -24,7 +27,11 @@ struct PadSound
 };
 using SoundPtr = std::shared_ptr<const PadSound>;
 
-class KeeperProcessor : public juce::AudioProcessor, public juce::VST3ClientExtensions, private juce::Timer
+class KeeperProcessor : public juce::AudioProcessor, public juce::VST3ClientExtensions,
+                       #if KEEPER_HAS_CLAP
+                        public clap_juce_extensions::clap_juce_audio_processor_capabilities,
+                       #endif
+                        private juce::Timer
 {
 public:
     KeeperProcessor();
@@ -51,6 +58,9 @@ public:
     // Der Eingang ist ein Sidechain, kein Haupteingang (sonst zeigen Hosts ihn bei Instrumenten nicht an)
     juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
     bool getPluginHasMainInput() const override { return false; }
+   #if KEEPER_HAS_CLAP
+    bool isInputMain (int) override { return false; }   // dasselbe fuer CLAP (Bitwig)
+   #endif
 
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -85,6 +95,7 @@ public:
     void previewOff();
 
     std::array<std::atomic<int>, KeeperIds::numPads> padHits {};
+    std::atomic<int> midiHit { 0 };                      // Zaehler * 16 + Pad, fuer AUTO SELECT
     std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
     std::atomic<bool> hasInput { false };
     std::atomic<int> version { 0 };

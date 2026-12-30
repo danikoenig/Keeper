@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Keeper VERSION 0.1.0)
+project(Keeper VERSION 0.1.1)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -68,6 +68,8 @@ target_link_libraries(Keeper
         juce::juce_recommended_warning_flags)
 
 if(NOT KEEPER_NO_CLAP)
+    target_compile_definitions(Keeper PUBLIC KEEPER_HAS_CLAP=1)
+    target_link_libraries(Keeper PRIVATE clap_juce_extensions)
     clap_juce_extensions_plugin(TARGET Keeper
         CLAP_ID "ch.danikoenig.keeper"
         CLAP_FEATURES instrument sampler stereo)

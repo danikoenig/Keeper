@@ -168,6 +168,9 @@ private:
     juce::TextButton keepBtn { "KEEP" }, clearTapeBtn { "CLEAR TAPE" }, allBtn { "ALL PADS" }, ownBtn { "THIS PAD" },
                      clearPadBtn { "CLEAR PAD" };
     juce::TextButton keepAllBtn { "KEEP ALL" }, clearAllBtn { "CLEAR ALL PADS" };
+    juce::TextButton followBtn { "AUTO SELECT" };
+    std::unique_ptr<juce::ParameterAttachment> followAtt;
+    int lastMidiHit = 0;
     DragKitButton dragKit { proc };
     Toggle2 listen { "OFF", "LISTEN" }, hold { "TRIGGER", "HOLD" }, mono { "POLY", "MONO" };
     ParamKnob sens, att, dec, sus, rel, pitch, level, vel, outK;
