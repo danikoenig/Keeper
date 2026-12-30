@@ -1,0 +1,136 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <array>
+#include <atomic>
+#include <memory>
+#include "Tape.h"
+
+namespace KeeperIds
+{
+    constexpr int numPads = 16;
+    constexpr int firstNote = 36;   // C1 = Pad 1 (Zaehlung wie Ableton/Bitwig)
+    constexpr int keepNote = 35;    // B0 = KEEP
+    inline juce::String pad (int i, const char* what) { return "p" + juce::String (i + 1) + "_" + what; }
+}
+
+// Ton eines Pads: eine eigene Kopie, unabhaengig vom Band
+struct PadSound
+{
+    juce::AudioBuffer<float> audio;   // stereo
+    double rate = 44100.0;
+    juce::String file;                // Datei im Projekt-Ordner
+    juce::int64 tapeStart = -1;       // Herkunft auf dem Band
+};
+using SoundPtr = std::shared_ptr<const PadSound>;
+
+class KeeperProcessor : public juce::AudioProcessor, public juce::VST3ClientExtensions, private juce::Timer
+{
+public:
+    KeeperProcessor();
+    ~KeeperProcessor() override;
+
+    void prepareToPlay (double, int) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "KEEPER"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    double getTailLengthSeconds() const override { return 4.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+    // Der Eingang ist ein Sidechain, kein Haupteingang (sonst zeigen Hosts ihn bei Instrumenten nicht an)
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return this; }
+    bool getPluginHasMainInput() const override { return false; }
+
+    juce::AudioProcessorValueTreeState apvts;
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    float val (const juce::String& id) const { return apvts.getRawParameterValue (id)->load(); }
+    void set (const juce::String& id, float v);
+
+    // Alles ab hier: Message-Thread
+    Tape tape;
+    std::vector<TapeSlice> slices;                       // aktuelle Vorschlaege
+    void tick();                                         // Band auswerten, wartende KEEPs erledigen (Timer)
+    bool addManual (juce::int64 a, juce::int64 b);
+    void removeManual (juce::int64 start);
+    void clearTape();
+    bool loadFile (const juce::File&);                   // Datei aufs Band
+
+    void keepLast();                                     // KEEP: den zuletzt gespielten Akkord behalten
+    int keepSlice (juce::int64 start, int pad = -1);     // auf ein Pad (-1 = naechstes freies), liefert das Pad oder -1
+    int nextFreePad() const;
+    void clearPad (int);
+    void swapPads (int a, int b);
+    SoundPtr getPad (int) const;
+    juce::File exportPad (int);
+    juce::File exportSlice (juce::int64 start);
+    juce::int64 waiting = -1;                            // KEEP gedrueckt, Akkord klingt noch
+    int waitingPad = -1;
+
+    void padDown (int pad, float vel);
+    void padUp (int pad);
+    void previewOn (juce::int64 start);
+    void previewOff();
+
+    std::array<std::atomic<int>, KeeperIds::numPads> padHits {};
+    std::atomic<float> inPeak { 0.0f }, outPeak { 0.0f };
+    std::atomic<bool> hasInput { false };
+    std::atomic<int> version { 0 };
+    juce::String message; int messageTicks = 0;
+    void say (const juce::String& s) { message = s; messageTicks = 90; }
+    int uiPad = 0;
+
+private:
+    struct EnvP { float a = 0, d = 0, s = 1, r = 0; };
+    struct Voice
+    {
+        bool active = false, released = false, killing = false;
+        int pad = -1, note = -1;       // pad -1 = Vorhoeren
+        SoundPtr snd;
+        double pos = 0, end = 0;
+        float vel = 1, env = 0, kill = 1;
+        int stage = 0;                 // 0 Attack, 1 Decay/Sustain, 2 Release
+        int age = 0;
+    };
+    struct Event { int type; int pad; float vel; SoundPtr snd; };   // 0 an, 1 aus, 2 Vorhoeren an, 3 Vorhoeren aus
+    void timerCallback() override { tick(); }
+    void start (int pad, int note, float vel, const SoundPtr&);
+    void stop (int pad, int note);
+    void render (juce::AudioBuffer<float>&, int from, int n);
+    void put (int pad, std::shared_ptr<PadSound>);
+    void remember (const SoundPtr&);
+    static juce::File cacheDir();
+    juce::File writeWav (const juce::File&, const juce::AudioBuffer<float>&, double rate) const;
+    void send (Event);
+
+    std::array<Voice, 32> voices;
+    std::array<SoundPtr, KeeperIds::numPads> pads, audioPads;
+    std::vector<SoundPtr> alive;       // haelt alles, damit der Audio-Thread nie Speicher freigibt
+    mutable juce::SpinLock padLock;
+    juce::SpinLock eventLock;
+    std::array<Event, 64> events;
+    int numEvents = 0;
+    std::atomic<int> keepRequests { 0 };
+    bool pedalDown = false;
+    float lastKeepParam = 0.0f;
+    std::vector<TapeSlice> manual;
+    float lastSens = -1.0f;
+    double sr = 44100.0;
+    float outGain = 1.0f;
+    juce::AudioFormatManager formats;
+
+    struct PadP { std::atomic<float> *own, *a, *d, *s, *r, *pitch, *level, *start, *end; };
+    std::array<PadP, KeeperIds::numPads> pp {};
+    std::atomic<float> *pA, *pD, *pS, *pR, *pHold, *pMono, *pListen, *pKeep, *pOut, *pVel;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeeperProcessor)
+};
