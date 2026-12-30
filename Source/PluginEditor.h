@@ -40,6 +40,25 @@ public:
     void paintButton (juce::Graphics&, bool, bool) override;
 };
 
+// Zieht alle belegten Pads auf einmal als WAV in die DAW
+class DragKitButton : public juce::TextButton
+{
+public:
+    explicit DragKitButton (KeeperProcessor& p) : juce::TextButton ("DRAG ALL PADS"), proc (p) {}
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (started || e.getDistanceFromDragStart() < 6) return;
+        started = true;
+        const auto f = proc.exportKit();
+        if (f.isEmpty()) proc.say ("NO PADS TO DRAG");
+        else juce::DragAndDropContainer::performExternalDragDropOfFiles (f, false, this);
+    }
+    void mouseUp (const juce::MouseEvent& e) override { started = false; juce::TextButton::mouseUp (e); }
+private:
+    KeeperProcessor& proc;
+    bool started = false;
+};
+
 // Das Band: Vorschlaege anhoeren, behalten, runterziehen, eigene markieren
 class TapeView : public juce::Component, public juce::SettableTooltipClient
 {
@@ -148,6 +167,8 @@ private:
     MenuButton menuBtn;
     juce::TextButton keepBtn { "KEEP" }, clearTapeBtn { "CLEAR TAPE" }, allBtn { "ALL PADS" }, ownBtn { "THIS PAD" },
                      clearPadBtn { "CLEAR PAD" };
+    juce::TextButton keepAllBtn { "KEEP ALL" }, clearAllBtn { "CLEAR ALL PADS" };
+    DragKitButton dragKit { proc };
     Toggle2 listen { "OFF", "LISTEN" }, hold { "TRIGGER", "HOLD" }, mono { "POLY", "MONO" };
     ParamKnob sens, att, dec, sus, rel, pitch, level, vel, outK;
     juce::TooltipWindow tips { this, 700 };

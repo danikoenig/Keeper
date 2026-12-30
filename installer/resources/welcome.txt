@@ -1,4 +1,4 @@
-KEEPER - free chord catcher and sampler plug-in
+KEEPER - free sound catcher and sampler plug-in
 by Dani Koenig
 
 This installs KEEPER as:

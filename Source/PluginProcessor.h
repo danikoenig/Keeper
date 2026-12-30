@@ -68,11 +68,13 @@ public:
 
     void keepLast();                                     // KEEP: den zuletzt gespielten Akkord behalten
     int keepSlice (juce::int64 start, int pad = -1);     // auf ein Pad (-1 = naechstes freies), liefert das Pad oder -1
+    int keepAll();                                       // alles vom Band der Reihe nach auf freie Pads
     int nextFreePad() const;
     void clearPad (int);
     void swapPads (int a, int b);
     SoundPtr getPad (int) const;
-    juce::File exportPad (int);
+    juce::File exportPad (int, const juce::File& folder = {});
+    juce::StringArray exportKit();                       // alle belegten Pads als WAV, eigener Ordner pro Kit
     juce::File exportSlice (juce::int64 start);
     juce::int64 waiting = -1;                            // KEEP gedrueckt, Akkord klingt noch
     int waitingPad = -1;

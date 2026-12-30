@@ -107,7 +107,7 @@ void TapeView::paint (Graphics& g)
         g.setColour (T.text);
         g.setFont (ed.lnf.F (15.0f));
         const bool in = ed.proc.hasInput.load();
-        g.drawText (in ? "PLAY SOMETHING. EVERY CHORD SHOWS UP HERE." : "CHOOSE A SIDECHAIN INPUT FOR KEEPER IN YOUR DAW",
+        g.drawText (in ? "PLAY SOMETHING. EVERY SOUND SHOWS UP HERE." : "CHOOSE A SIDECHAIN INPUT FOR KEEPER IN YOUR DAW",
                     r.withTrimmedTop (strip).withTrimmedBottom (24), Justification::centred, false);
         g.setColour (T.textDim);
         g.setFont (ed.lnf.F (11.0f, false));
@@ -441,6 +441,7 @@ KeeperEditor::KeeperEditor (KeeperProcessor& p)
     setLookAndFeel (&lnf);
     addAndMakeVisible (content);
     for (Component* c : std::initializer_list<Component*> { &tapeView, &grid, &sound, &menuBtn, &keepBtn, &clearTapeBtn, &allBtn, &ownBtn, &clearPadBtn,
+                                                            &keepAllBtn, &clearAllBtn, &dragKit,
                                                             &listen, &hold, &mono, &sens, &att, &dec, &sus, &rel, &pitch, &level, &vel, &outK })
         content.addAndMakeVisible (c);
     sens.bind ("sens"); vel.bind ("vel"); outK.bind ("out");
@@ -453,7 +454,10 @@ KeeperEditor::KeeperEditor (KeeperProcessor& p)
     clearTapeBtn.setBounds (tapeR.getX() + 176, ty + 18, 100, 28);
     sens.setBounds (tapeR.getX() + 292, ty - 4, 90, 72);
     keepBtn.setBounds (tapeR.getRight() - 234, ty + 4, 220, 52);
-    grid.setBounds (padsR.getX() + 14, padsR.getY() + 16, padsR.getWidth() - 28, padsR.getHeight() - 30);
+    grid.setBounds (padsR.getX() + 14, padsR.getY() + 16, padsR.getWidth() - 28, padsR.getHeight() - 68);
+    dragKit.setBounds (padsR.getX() + 14, padsR.getBottom() - 40, 180, 28);
+    clearAllBtn.setBounds (padsR.getRight() - 144, padsR.getBottom() - 40, 130, 28);
+    keepAllBtn.setBounds (tapeR.getRight() - 364, ty + 4, 120, 52);
     sound.setBounds (soundR.getX() + 14, soundR.getY() + 16, soundR.getWidth() - 28, 180);
     const int sx = soundR.getX() + 14, sy = soundR.getY() + 214;
     allBtn.setBounds (sx + 90, sy, 100, 26);
@@ -479,8 +483,12 @@ KeeperEditor::KeeperEditor (KeeperProcessor& p)
         bindPad();
     };
     clearPadBtn.onClick = [this] { proc.clearPad (proc.uiPad); };
+    keepAllBtn.onClick = [this] { proc.keepAll(); };
+    clearAllBtn.onClick = [this] { for (int i = 0; i < numPads; ++i) proc.clearPad (i); };
+    keepAllBtn.setTooltip ("Puts every new sound on the tape on the free pads, in the order you played them");
+    dragKit.setTooltip ("Drag into an empty Drum Rack: one WAV per pad, with start, end, pitch, level and envelope. Saved in Music/KEEPER");
     menuBtn.onClick = [this] { showMenu(); };
-    keepBtn.setTooltip ("Puts the chord you played last on the next free pad. Also on the sustain pedal and MIDI note B0");
+    keepBtn.setTooltip ("Puts the sound you played last on the next free pad. Also on the sustain pedal and MIDI note B0");
     allBtn.setTooltip ("This pad uses the envelope for all pads");
     ownBtn.setTooltip ("This pad gets its own envelope");
     tapeView.setTooltip ("Hold to listen, double-click to keep, or drag onto a pad. Mouse wheel zooms, Shift + wheel scrolls");
@@ -537,13 +545,10 @@ void KeeperEditor::showMenu()
     m.addSectionHeader ("THEME");
     const auto n = KeeperColours::themeNames();
     for (int i = 0; i < n.size(); ++i) m.addItem (i + 1, n[i], true, i == theme);
-    m.addSeparator();
-    m.addItem (20, "Clear all pads");
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (menuBtn).withMinimumWidth (180), [safe = Component::SafePointer<KeeperEditor> (this)] (int r)
     {
         if (safe == nullptr || r <= 0) return;
-        if (r == 20) for (int i = 0; i < numPads; ++i) safe->proc.clearPad (i);
-        else safe->proc.set ("theme", (float) (r - 1));
+        safe->proc.set ("theme", (float) (r - 1));
     });
 }
 
@@ -634,7 +639,7 @@ void KeeperEditor::paintContent (Graphics& g)
     g.drawText (st, Rectangle<float> (mx, my + 40, 200, 12), Justification::centredLeft, false);
     int kept = 0; for (int i = 0; i < numPads; ++i) if (proc.getPad (i) != nullptr) ++kept;
     g.setColour (Th.textDim);
-    g.drawText (String ((int) proc.slices.size()) + " CHORDS ON TAPE", Rectangle<float> (mx + 230, my + 18, 160, 12), Justification::centredLeft, false);
+    g.drawText (String ((int) proc.slices.size()) + " SOUNDS ON TAPE", Rectangle<float> (mx + 230, my + 18, 160, 12), Justification::centredLeft, false);
     g.drawText (String (kept) + " OF 16 PADS KEPT", Rectangle<float> (mx + 230, my + 34, 160, 12), Justification::centredLeft, false);
 
     g.setColour (Th.textDim);

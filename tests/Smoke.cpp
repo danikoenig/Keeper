@@ -129,6 +129,32 @@ int main()
         for (auto s : ids) p.keepSlice (s);
         check (p.nextFreePad() < 0 && p.message == "ALL PADS FULL", "alle Pads voll");
     }
+    // Drums mit Abstand (Nord Drum): Kick, Snare, Hat, Tom, Rim, Cowbell. Kit bauen und ziehen
+    {
+        Random rnd (7); AudioBuffer<float> f (2, (int) (sr * 7)); f.clear();
+        auto hit = [&] (double at, double f0, double sweep, double dec, float noise, float g)
+        {
+            double ph = 0; for (int i = 0; i < (int) (sr * dec * 6); ++i)
+            {
+                const double t = i / sr, e = std::exp (-t / dec); ph += (f0 + sweep * std::exp (-t / 0.02)) / sr;
+                const float v = g * (float) e * ((1 - noise) * (float) std::sin (MathConstants<double>::twoPi * ph) + noise * (rnd.nextFloat() * 2 - 1));
+                const int k = (int) (at * sr) + i; if (k < f.getNumSamples()) for (int c = 0; c < 2; ++c) f.addSample (c, k, v);
+            }
+        };
+        struct H { double f0, sw, dec; float n, g; }; const H h[6] { { 48, 160, 0.12, 0.02f, 0.8f }, { 190, 60, 0.06, 0.6f, 0.5f }, { 8000, 0, 0.02, 1.0f, 0.15f }, { 95, 50, 0.2, 0.05f, 0.6f }, { 1700, 0, 0.012, 0.2f, 0.4f }, { 560, 0, 0.09, 0.0f, 0.3f } };
+        for (int i = 0; i < 12; ++i) hit (0.2 + i * 0.5, h[i % 6].f0, h[i % 6].sw, h[i % 6].dec, h[i % 6].n, h[i % 6].g * (i < 6 ? 1.0f : 0.35f));
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512); feed (q, f);
+        std::printf ("      Drums:"); bool ok = q.slices.size() == 12; const double b0 = q.slices.empty() ? 0 : 0.2 - q.slices[0].start / sr;
+        for (size_t i = 0; i < q.slices.size(); ++i) { const double at = q.slices[i].start / sr + b0; std::printf (" %.3f(%.2f)", at, (q.slices[i].end - q.slices[i].start) / sr); if (std::abs (at - 0.2 - 0.5 * (double) i) > 0.005) ok = false; }
+        std::printf ("\n"); check (ok, "12 Drum-Schlaege, auch leise, genau geschnitten");
+        AudioBuffer<float> sil (2, (int) (sr * 2)); sil.clear(); feed (q, sil);
+        check (q.keepAll() == 12 && q.getPad (11) && ! q.getPad (12) && q.slices[7].pad == 7, "KEEP ALL: der Reihe nach auf Pad 1 bis 12");
+        const auto k1 = q.exportKit(), k2 = q.exportKit();
+        check (k1.size() == 12 && k2.size() == 12 && k1[0] != k2[0] && File (k1[0]).existsAsFile() && File (k1[11]).getFileName() == "Keeper 12.wav", "Kit als 12 WAVs, nie ueberschrieben");
+        AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<AudioFormatReader> r (fm.createReaderFor (File (k1[0]))); AudioBuffer<float> a (2, 480); r->read (&a, 0, 480, 0, true, true);
+        check (a.getMagnitude (0, 480) > 0.2f, "Kick sitzt am Dateianfang");
+        File (k1[0]).getParentDirectory().deleteRecursively(); File (k2[0]).getParentDirectory().deleteRecursively();
+    }
     // lange laufen lassen: Ring laeuft ueber
     {
         KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512);

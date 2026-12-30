@@ -167,14 +167,14 @@ int64 Tape::refine (int frame)
     auto soft = [&] (int64 a) { double e = 1.0e-7; for (int i = 0; i < (int) (sr * 0.015); i += 2) { const double x = mono (a + i); e += x * x; } return e; };
     const int back = (int) (sr * 0.005);
     double cur = soft (best);
-    for (int k = 0; k < 20 && best > back; ++k)
+    for (int k = 0; k < 20 && best > back && bestR < 20.0; ++k)   // harte Anschlaege sitzen schon genau
     {
         const double e = soft (best - back);
         if (e > cur * 0.93) break;
         cur = e; best -= back;
     }
     int64 pos = jmax ((int64) 0, best - (int64) (sr * (bestR > 1.6 ? 0.002 : 0.02)));
-    pos = jmax ((int64) 0, pos + zeroCross (pos, (int) (sr * 0.002)));
+    pos = jmax ((int64) 0, pos + zeroCross (pos, (int) (sr * 0.001)));
     refined[frame] = pos;
     return pos;
 }

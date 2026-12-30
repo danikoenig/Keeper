@@ -303,6 +303,20 @@ void KeeperProcessor::keepLast()
     keepSlice (last->start);
 }
 
+int KeeperProcessor::keepAll()
+{
+    std::vector<int64> ids;
+    for (auto& s : slices) if (s.pad < 0 && ! s.manual && ! s.open) ids.push_back (s.start);
+    int n = 0;
+    const int first = nextFreePad();
+    for (auto id : ids) { if (nextFreePad() < 0) break; if (keepSlice (id) >= 0) ++n; }
+    if (first < 0) say ("ALL PADS FULL");
+    else if (n == 0) say ("NOTHING NEW ON THE TAPE");
+    else say (String (n) + (n == 1 ? " SOUND KEPT" : " SOUNDS KEPT") + (n < (int) ids.size() ? ", PADS FULL" : ""));
+    if (n > 0) uiPad = first;
+    return n;
+}
+
 int KeeperProcessor::nextFreePad() const
 {
     for (int i = 0; i < numPads; ++i) if (pads[(size_t) i] == nullptr) return i;
@@ -442,9 +456,11 @@ File KeeperProcessor::writeWav (const File& f, const AudioBuffer<float>& b, doub
     return f;
 }
 
-static File tempDir()
+// Bleibender Ordner: die DAW verweist auf diese Dateien, sie duerfen nie ueberschrieben werden
+static File dragDir (const String& what)
 {
-    auto d = File::getSpecialLocation (File::tempDirectory).getChildFile ("KEEPER");
+    auto d = File::getSpecialLocation (File::userMusicDirectory).getChildFile ("KEEPER")
+                 .getChildFile (what + " " + Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M.%S")).getNonexistentSibling();
     d.createDirectory();
     return d;
 }
@@ -458,13 +474,27 @@ File KeeperProcessor::exportSlice (int64 at)
             const int n = b.getNumSamples(), fo = jmin (n / 2, (int) (tape.rate() * 0.005));
             b.applyGainRamp (0, jmin (n / 2, 48), 0.0f, 1.0f);
             b.applyGainRamp (n - fo, fo, 1.0f, 0.0f);
-            return writeWav (tempDir().getChildFile ("Keeper " + String (at) + ".wav"), b, tape.rate());
+            return writeWav (dragDir ("Slice").getChildFile ("Keeper Slice.wav"), b, tape.rate());
         }
     return {};
 }
 
 // Das Pad, wie es klingt: Schnitt, Stimmung, Lautstaerke und Huellkurve eingerechnet
-File KeeperProcessor::exportPad (int p)
+StringArray KeeperProcessor::exportKit()
+{
+    StringArray files;
+    File dir;
+    for (int i = 0; i < numPads; ++i)
+    {
+        if (getPad (i) == nullptr) continue;
+        if (dir == File()) dir = dragDir ("Kit");
+        const File f = exportPad (i, dir);
+        if (f.existsAsFile()) files.add (f.getFullPathName());
+    }
+    return files;
+}
+
+File KeeperProcessor::exportPad (int p, const File& folder)
 {
     auto s = getPad (p);
     if (s == nullptr) return {};
@@ -491,7 +521,7 @@ File KeeperProcessor::exportPad (int p)
         m.clear();
         for (int c = 0; c < 2; ++c) out.copyFrom (c, i, b, c, 0, jmin (512, n - i));
     }
-    return writeWav (tempDir().getChildFile ("Keeper Pad " + String (p + 1) + ".wav"), out, s->rate);
+    return writeWav ((folder == File() ? dragDir ("Pad") : folder).getChildFile ("Keeper " + String (p + 1).paddedLeft ('0', 2) + ".wav"), out, s->rate);
 }
 
 //==============================================================================
