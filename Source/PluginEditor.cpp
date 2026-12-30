@@ -251,10 +251,11 @@ void TapeView::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 }
 
 //==============================================================================
+// Pad 1 (C1) unten links, aufwaerts wie im Drum Rack von Ableton und Bitwig
 Rectangle<float> PadGrid::padRect (int p) const
 {
     const float gap = 8.0f, w = ((float) getWidth() - 3 * gap) / 4.0f, h = ((float) getHeight() - 3 * gap) / 4.0f;
-    return { (float) (p % 4) * (w + gap), (float) (p / 4) * (h + gap), w, h };
+    return { (float) (p % 4) * (w + gap), (float) (3 - p / 4) * (h + gap), w, h };
 }
 int PadGrid::padAt (Point<int> q) const { for (int i = 0; i < 16; ++i) if (padRect (i).contains (q.toFloat())) return i; return -1; }
 
@@ -289,6 +290,14 @@ void PadGrid::paint (Graphics& g)
         g.setFont (ed.lnf.F (10.0f));
         g.setColour (T.textDim);
         g.drawText (MidiMessage::getMidiNoteName (firstNote + i, true, true, 3), r.reduced (9.0f, 5.0f), Justification::topRight, false);
+        if (s == nullptr)
+        {
+            // was Standard-MIDI-Drums (GM) auf dieser Note spielen
+            static const char* const gm[16] { "KICK", "RIM", "SNARE", "CLAP", "SNARE 2", "LOW TOM", "HAT", "LOW TOM 2",
+                                              "PEDAL HAT", "MID TOM", "OPEN HAT", "MID TOM 2", "HIGH TOM", "CRASH", "HIGH TOM 2", "RIDE" };
+            g.setColour (T.textDim.withAlpha (0.6f));
+            g.drawText (gm[i], r.reduced (9.0f, 5.0f), Justification::bottomLeft, false);
+        }
         if (s != nullptr && ed.proc.val (KeeperIds::pad (i, "own")) > 0.5f)
         {
             g.setColour (T.text);
