@@ -1,8 +1,311 @@
-KEEPER 0.1.1 - TEST VERSION (macOS, Apple Silicon)
+KEEPER - INSTALLATION (macOS)
 by Dani Koenig
+https://github.com/danikoenig/Keeper/releases
 
-Double-click Keeper-Installer.pkg, then restart your DAW and rescan plug-ins.
-Load KEEPER on an instrument track and choose your synth track as its sidechain input.
+English below / Deutsch weiter unten
 
-Keeper-Installer.pkg doppelklicken, dann DAW neu starten und Plug-ins neu scannen.
-KEEPER auf eine Instrumentenspur legen und die Synth-Spur als Sidechain-Eingang waehlen.
+================================================================
+ENGLISH
+================================================================
+
+REQUIREMENTS
+- A Mac with Apple Silicon (M1, M2, M3, M4 ...).
+  How to check: click the Apple logo (top left) > "About This Mac".
+  Next to "Chip" it must say "Apple M...". Intel Macs are not supported.
+- macOS 11 (Big Sur) or newer.
+- A DAW: any DAW with VST3 (Bitwig, Ableton Live, Cubase, Studio One,
+  Reaper ...) or with Audio Units (Logic Pro, GarageBand).
+  KEEPER comes in both formats.
+
+There are two ways to install. Way A is the easiest.
+
+
+----------------------------------------------------------------
+WAY A - INSTALLER (no Terminal needed)
+----------------------------------------------------------------
+
+1. Download "Keeper-Installer.pkg".
+
+2. Double-click it. The installer opens. (If macOS asks whether you
+   really want to open it, click "Open".)
+
+3. Click "Continue" and "Install", and enter your Mac password when asked.
+
+4. Restart your DAW and rescan plugins (see "Open your DAW" below).
+
+Done.
+
+
+----------------------------------------------------------------
+WAY B - TERMINAL (if Way A doesn't work)
+----------------------------------------------------------------
+
+STEP 1 - UNZIP
+1. Save the file "Keeper-VST3-macOS-arm64.zip" to your
+   "Downloads" folder.
+2. Double-click the ZIP file. A folder appears in Downloads with
+   "KEEPER.vst3", "KEEPER.component" and this guide inside.
+   (Safari sometimes unzips automatically. Then the folder is already there.)
+   Leave everything in the Downloads folder.
+
+STEP 2 - OPEN TERMINAL
+Terminal is an app that is already on every Mac.
+1. Press Cmd + Space (opens Spotlight search).
+2. Type: Terminal
+3. Press Enter. A window with text opens. That is Terminal.
+
+STEP 3 - COPY THE COMMANDS INTO TERMINAL
+1. Select ALL four lines between the two dashed lines below
+   (from "mkdir" to the end of the "xattr" line).
+2. Copy them with Cmd + C.
+3. Click into the Terminal window.
+4. Paste with Cmd + V.
+5. Press Enter.
+
+------------------------- copy from here -------------------------
+mkdir -p ~/Library/Audio/Plug-Ins/VST3 ~/Library/Audio/Plug-Ins/Components
+cp -R "$(find ~/Downloads -maxdepth 3 -name "KEEPER.vst3" -print -quit)" ~/Library/Audio/Plug-Ins/VST3/
+cp -R "$(find ~/Downloads -maxdepth 3 -name "KEEPER.component" -print -quit)" ~/Library/Audio/Plug-Ins/Components/
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"KEEPER.vst3" ~/Library/Audio/Plug-Ins/Components/"KEEPER.component"
+------------------------- copy up to here ------------------------
+
+What the commands do:
+- Line 1 makes sure the plugin folders exist.
+- Line 2 and 3 find "KEEPER.vst3" (VST3) and "KEEPER.component"
+  (Audio Unit for Logic/GarageBand) in your Downloads and copy them into
+  your plugin folders.
+- Line 4 removes the macOS "downloaded from the internet" block.
+  Without this, macOS may block the plugin the first time it is loaded.
+
+If macOS asks whether "Terminal" may access your "Downloads" folder,
+click "OK" / "Allow".
+
+If it worked, Terminal shows nothing and is just ready for the next
+input. That is normal. You can close Terminal now.
+
+
+----------------------------------------------------------------
+OPEN YOUR DAW
+----------------------------------------------------------------
+1. Quit your DAW completely and start it again.
+2. Let it rescan the plugins (most DAWs do this automatically).
+   - Bitwig: Settings > Locations > Plug-ins > Rescan
+   - Ableton Live: Settings > Plug-Ins > "Use VST3 Plug-In System
+     Folders" must be ON, then click "Rescan"
+   - Logic Pro: scans automatically on start. You find it under
+     Instrument > Dani Koenig > KEEPER
+3. Search for "KEEPER" in the instrument list and load it
+   on an instrument (MIDI) track.
+
+Use only ONE of the two ways. If you installed with both, delete the copies in
+your user folder (~/Library/Audio/Plug-Ins/VST3 and ~/Library/Audio/Plug-Ins/
+Components), otherwise the plugin may show up twice.
+
+
+HOW TO USE (SHORT)
+- Load KEEPER on an instrument track and choose the track you want to record as
+  its sidechain input.
+  Ableton Live: sidechain section of the KEEPER device.
+  Bitwig: sidechain icon on the KEEPER device (not the Audio Sidechain modulator).
+- Play. TAPE records two minutes and pauses in silence. Every sound becomes a slice.
+  Too many or too few slices: turn SENSITIVITY.
+- Hold a slice to listen, double-click to keep it, or drag it onto a pad.
+  Drag in the strip above the tape to mark your own slice.
+- KEEP puts the last sound on the next free pad. Also on the sustain pedal and
+  MIDI note B0. KEEP ALL puts everything on the pads in the order you played it.
+- PADS: 16 pads from C1 (pad 1, bottom left) to D#2. Play them with MIDI or the mouse.
+  AUTO SELECT shows the pad you play by MIDI on the right.
+- Right side: drag start and end, set PITCH, LEVEL and the envelope, for ALL PADS or
+  only THIS PAD. HOLD plays while you hold, TRIGGER plays the whole slice.
+- DRAG ALL PADS: drag into a Drum Rack, one WAV per pad. Single pads and slices can
+  be dragged out too. The files are saved in Music/KEEPER.
+- No synth at hand: drop an audio file on the window.
+- The tape is not saved with the project, the pads are.
+
+TROUBLESHOOTING
+- "No such file or directory" (Way B):
+  "KEEPER.vst3" is not in your Downloads folder (or the ZIP is not
+  unzipped yet). Unzip it there and paste the commands again.
+
+- The plugin does not show up in the DAW:
+  Restart the DAW and rescan. With Way B, run the 4 commands again.
+
+- Logic Pro does not show KEEPER:
+  Logic Pro > Settings > Plug-in Manager. Find "KEEPER", tick it
+  and click "Reset & Rescan Selection".
+
+- "KEEPER is damaged" or "cannot be opened" (Way B):
+  Line 4 was not run. Paste only this line into Terminal and press Enter:
+
+  xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"KEEPER.vst3" ~/Library/Audio/Plug-Ins/Components/"KEEPER.component"
+
+
+UNINSTALL
+Easiest: download Keeper-Uninstaller.pkg from the release page, double-click it
+and follow the steps. It removes both ways of installing.
+
+By hand:
+Installed with Way A: open Finder, press Cmd + Shift + G, paste
+/Library/Audio/Plug-Ins/VST3 and press Enter. Move "KEEPER.vst3"
+to the Trash. Do the same for /Library/Audio/Plug-Ins/Components and
+"KEEPER.component".
+
+Installed with Way B: paste these lines into Terminal and press Enter:
+
+mv ~/Library/Audio/Plug-Ins/VST3/"KEEPER.vst3" ~/.Trash/
+mv ~/Library/Audio/Plug-Ins/Components/"KEEPER.component" ~/.Trash/
+
+
+================================================================
+DEUTSCH
+================================================================
+
+VORAUSSETZUNGEN
+- Ein Mac mit Apple Silicon (M1, M2, M3, M4 ...).
+  So prüfst du das: Klick oben links auf das Apple-Logo > "Über diesen Mac".
+  Bei "Chip" muss "Apple M..." stehen. Intel-Macs werden nicht unterstützt.
+- macOS 11 (Big Sur) oder neuer.
+- Eine DAW: jede DAW mit VST3 (Bitwig, Ableton Live, Cubase, Studio One,
+  Reaper ...) oder mit Audio Units (Logic Pro, GarageBand).
+  KEEPER gibt es in beiden Formaten.
+
+Es gibt zwei Wege. Weg A ist der einfachste.
+
+
+----------------------------------------------------------------
+WEG A - INSTALLER (ohne Terminal)
+----------------------------------------------------------------
+
+1. Lade "Keeper-Installer.pkg" herunter.
+
+2. Doppelklick darauf. Der Installer öffnet sich. (Falls macOS fragt, ob du
+   ihn wirklich öffnen willst, klick auf "Öffnen".)
+
+3. Klick auf "Fortfahren" und "Installieren" und gib dein Mac-Passwort ein,
+   wenn danach gefragt wird.
+
+4. DAW neu starten und Plugins neu scannen (siehe "DAW öffnen" unten).
+
+Fertig.
+
+
+----------------------------------------------------------------
+WEG B - TERMINAL (falls Weg A nicht klappt)
+----------------------------------------------------------------
+
+SCHRITT 1 - ENTPACKEN
+1. Speichere die Datei "Keeper-VST3-macOS-arm64.zip" in deinem
+   Ordner "Downloads".
+2. Doppelklick auf die ZIP-Datei. Im Downloads-Ordner erscheint ein
+   Ordner mit "KEEPER.vst3", "KEEPER.component" und dieser Anleitung.
+   (Safari entpackt manchmal automatisch. Dann ist der Ordner schon da.)
+   Lass alles im Downloads-Ordner liegen.
+
+SCHRITT 2 - TERMINAL ÖFFNEN
+Terminal ist ein Programm, das auf jedem Mac schon installiert ist.
+1. Drücke Cmd + Leertaste (öffnet die Spotlight-Suche).
+2. Tippe: Terminal
+3. Drücke Enter. Es öffnet sich ein Fenster mit Text. Das ist das Terminal.
+
+SCHRITT 3 - BEFEHLE INS TERMINAL KOPIEREN
+1. Markiere ALLE vier Zeilen zwischen den beiden gestrichelten Linien
+   unten (von "mkdir" bis zum Ende der Zeile mit "xattr").
+2. Kopiere sie mit Cmd + C.
+3. Klicke ins Terminal-Fenster.
+4. Füge sie mit Cmd + V ein.
+5. Drücke Enter.
+
+------------------------- ab hier kopieren -----------------------
+mkdir -p ~/Library/Audio/Plug-Ins/VST3 ~/Library/Audio/Plug-Ins/Components
+cp -R "$(find ~/Downloads -maxdepth 3 -name "KEEPER.vst3" -print -quit)" ~/Library/Audio/Plug-Ins/VST3/
+cp -R "$(find ~/Downloads -maxdepth 3 -name "KEEPER.component" -print -quit)" ~/Library/Audio/Plug-Ins/Components/
+xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"KEEPER.vst3" ~/Library/Audio/Plug-Ins/Components/"KEEPER.component"
+------------------------- bis hier kopieren ----------------------
+
+Was die Befehle machen:
+- Zeile 1 stellt sicher, dass die Plugin-Ordner existieren.
+- Zeile 2 und 3 suchen "KEEPER.vst3" (VST3) und "KEEPER.component"
+  (Audio Unit für Logic/GarageBand) in deinen Downloads und kopieren sie
+  in deine Plugin-Ordner.
+- Zeile 4 entfernt die macOS-Sperre für Dateien aus dem Internet.
+  Ohne diesen Schritt kann macOS das Plugin beim ersten Laden blockieren.
+
+Falls macOS fragt, ob "Terminal" auf den Ordner "Downloads" zugreifen
+darf, klick auf "OK" / "Erlauben".
+
+Wenn es geklappt hat, zeigt das Terminal nichts an und wartet einfach
+auf die nächste Eingabe. Das ist normal. Du kannst das Terminal jetzt
+schliessen.
+
+
+----------------------------------------------------------------
+DAW ÖFFNEN
+----------------------------------------------------------------
+1. Beende deine DAW komplett und starte sie neu.
+2. Lass die Plugins neu scannen (die meisten DAWs machen das automatisch).
+   - Bitwig: Settings > Locations > Plug-ins > Rescan
+   - Ableton Live: Einstellungen > Plug-Ins > "VST3-Plug-In-Systemordner
+     verwenden" muss AN sein, dann auf "Neu scannen" klicken
+   - Logic Pro: scannt beim Start automatisch. Du findest es unter
+     Instrument > Dani Koenig > KEEPER
+3. Suche in der Instrumenten-Liste nach "KEEPER" und lade es
+   auf eine Instrumenten-(MIDI-)Spur.
+
+Nimm nur EINEN der beiden Wege. Wenn du beide benutzt hast, lösche die Kopien
+in deinem Benutzerordner (~/Library/Audio/Plug-Ins/VST3 und ~/Library/Audio/
+Plug-Ins/Components), sonst erscheint das Plugin eventuell doppelt.
+
+
+KURZ ZUR BEDIENUNG
+- KEEPER auf eine Instrumentenspur laden und als Sidechain-Eingang die Spur wählen,
+  die du aufnehmen willst.
+  Ableton Live: Sidechain-Bereich am KEEPER-Gerät.
+  Bitwig: Sidechain-Symbol am KEEPER-Gerät (nicht der Modulator Audio Sidechain).
+- Spielen. TAPE nimmt zwei Minuten auf und hält bei Stille an. Jeder Sound wird eine
+  Slice. Zu viele oder zu wenige Slices: SENSITIVITY drehen.
+- Slice halten zum Anhören, Doppelklick zum Behalten oder auf ein Pad ziehen.
+  Im Streifen über dem Band ziehen, um eine eigene Slice zu markieren.
+- KEEP legt den letzten Sound aufs nächste freie Pad. Geht auch mit dem Fusspedal und
+  der MIDI-Note B0. KEEP ALL legt alles in der gespielten Reihenfolge auf die Pads.
+- PADS: 16 Pads von C1 (Pad 1, unten links) bis D#2. Spielen per MIDI oder Maus.
+  AUTO SELECT zeigt rechts das Pad, das du per MIDI spielst.
+- Rechts: Start und Ende ziehen, PITCH, LEVEL und Hüllkurve einstellen, für ALL PADS
+  oder nur THIS PAD. HOLD spielt beim Halten, TRIGGER spielt die ganze Slice.
+- DRAG ALL PADS: ins Drum Rack ziehen, ein WAV pro Pad. Einzelne Pads und Slices gehen
+  auch. Die Dateien liegen in Musik/KEEPER.
+- Kein Synth zur Hand: eine Audiodatei ins Fenster ziehen.
+- Das Band wird nicht im Projekt gespeichert, die Pads schon.
+
+PROBLEME
+- "No such file or directory" (Weg B):
+  "KEEPER.vst3" liegt nicht im Downloads-Ordner (oder das ZIP ist
+  noch nicht entpackt). Entpacke es dort und füge die Befehle nochmals ein.
+
+- Das Plugin erscheint nicht in der DAW:
+  DAW neu starten und neu scannen. Bei Weg B die 4 Befehle nochmals ausführen.
+
+- Logic Pro zeigt KEEPER nicht an:
+  Logic Pro > Einstellungen > Plug-in-Manager. "KEEPER" suchen,
+  anhaken und auf "Zurücksetzen & Auswahl neu prüfen" klicken.
+
+- "KEEPER ist beschädigt" oder "kann nicht geöffnet werden" (Weg B):
+  Zeile 4 wurde nicht ausgeführt. Füge nur diese Zeile ins Terminal ein
+  und drück Enter:
+
+  xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/VST3/"KEEPER.vst3" ~/Library/Audio/Plug-Ins/Components/"KEEPER.component"
+
+
+DEINSTALLIEREN
+Am einfachsten: Keeper-Uninstaller.pkg von der Release-Seite laden, doppelklicken
+und den Schritten folgen. Es entfernt beide Installationswege.
+
+Von Hand:
+Mit Weg A installiert: Finder öffnen, Cmd + Shift + G drücken,
+/Library/Audio/Plug-Ins/VST3 einfügen und Enter drücken. "KEEPER.vst3"
+in den Papierkorb legen. Dasselbe für /Library/Audio/Plug-Ins/Components
+und "KEEPER.component".
+
+Mit Weg B installiert: Füge diese Zeilen ins Terminal ein und drück Enter:
+
+mv ~/Library/Audio/Plug-Ins/VST3/"KEEPER.vst3" ~/.Trash/
+mv ~/Library/Audio/Plug-Ins/Components/"KEEPER.component" ~/.Trash/
