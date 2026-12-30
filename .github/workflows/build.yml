@@ -87,6 +87,7 @@ jobs:
           cp -R "$ART/AU/KEEPER.component" "pkg/Keeper/"
           cp -R "$ART/CLAP/KEEPER.clap" "pkg/Keeper/"
           cp INSTALL.txt "pkg/Keeper/INSTALL.txt"
+          mkdir -p dist; cp docs/Keeper-Manual-*.pdf pkg/Keeper/; cp docs/Keeper-Manual-*.pdf dist/
           ditto -c -k --keepParent "pkg/Keeper" "dist/Keeper-VST3-macOS-arm64.zip"
 
       - name: Build installer (.pkg)
@@ -171,6 +172,7 @@ jobs:
           path: |
             dist/*.zip
             dist/*.pkg
+            dist/*.pdf
 
       - name: Release (bei Tag v* oder Commit mit [release])
         if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))
@@ -184,6 +186,7 @@ jobs:
           files: |
             dist/*.zip
             dist/*.pkg
+            dist/*.pdf
 
       - name: Remove older releases (only the newest stays)
         if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]'))

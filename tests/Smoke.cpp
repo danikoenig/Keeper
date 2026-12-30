@@ -192,6 +192,34 @@ int main()
         q.set (KeeperIds::pad (2, "own"), 1.0f);
         shot (q, "shot-full.png");
     }
+    // Bild fuer Handbuch und Webseite: Drums und Akkorde gemischt, das Band laeuft
+    {
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512);
+        AudioBuffer<float> f (2, (int) (sr * 15)); f.clear(); Random rnd (3);
+        auto hit = [&] (double at, double f0, double sweep, double dec, float noise, float g)
+        {
+            double ph = 0; for (int i = 0; i < (int) (sr * dec * 6); ++i)
+            {
+                const double t = i / sr, e = std::exp (-t / dec); ph += (f0 + sweep * std::exp (-t / 0.02)) / sr;
+                const float v = g * (float) e * ((1 - noise) * (float) std::sin (MathConstants<double>::twoPi * ph) + noise * (rnd.nextFloat() * 2 - 1));
+                const int k = (int) (at * sr) + i; if (k < f.getNumSamples()) for (int c = 0; c < 2; ++c) f.addSample (c, k, v);
+            }
+        };
+        hit (0.1, 48, 160, 0.16, 0.02f, 0.9f); hit (0.9, 190, 60, 0.09, 0.6f, 0.7f); hit (1.5, 8000, 0, 0.04, 1.0f, 0.4f); hit (2.1, 95, 50, 0.2, 0.05f, 0.7f);
+        chord (f, sr, 3.0, 0.5, A, 0.005, 0.5, 0.17f); chord (f, sr, 4.4, 0.35, B, 0.005, 0.3, 0.13f); chord (f, sr, 5.5, 0.7, C, 0.05, 0.6, 0.17f);
+        hit (7.2, 560, 0, 0.12, 0.0f, 0.5f); hit (7.9, 190, 60, 0.13, 0.7f, 0.6f); hit (8.6, 8000, 0, 0.14, 1.0f, 0.35f);
+        chord (f, sr, 9.6, 0.4, D, 0.005, 0.8, 0.16f); chord (f, sr, 11.2, 0.3, A, 0.005, 0.25, 0.12f); hit (12.1, 48, 160, 0.2, 0.02f, 0.9f); chord (f, sr, 13.0, 3.0, B, 0.02, 0.5, 0.17f);
+        feed (q, f);
+        std::printf ("      Bild: %d Slices\n", (int) q.slices.size());
+        const int to[14] { 0, 2, 6, 5, 8, -1, 9, 4, -1, 7, 10, -1, -1, -1 };
+        for (int k = 0; k < 14 && k < (int) q.slices.size(); ++k) if (to[k] >= 0) q.keepSlice (q.slices[(size_t) k].start, to[k]);
+        q.uiPad = 8; q.set ("all_d", 300.0f); q.set ("all_s", 0.4f); q.set ("all_a", 8.0f); q.set ("all_r", 180.0f);
+        q.set (KeeperIds::pad (9, "own"), 1.0f); q.set (KeeperIds::pad (8, "end"), 0.92f);
+        q.tick(); q.messageTicks = 0;
+        std::unique_ptr<AudioProcessorEditor> e (q.createEditor());
+        auto im = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+        FileOutputStream o (File::getCurrentWorkingDirectory().getChildFile ("shot-site.png")); o.setPosition (0); o.truncate(); PNGImageFormat().writeImageToStream (im, o);
+    }
     std::printf ("\n%s\n", fails ? "FEHLER" : "ALLE TESTS OK");
     return fails;
 }
