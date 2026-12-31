@@ -2,6 +2,16 @@ Free sound catcher and sampler plug-in for macOS (Apple Silicon), VST3, Audio Un
 
 Play freely, keep only the good ones: KEEPER listens to the sidechain input and turns every sound into a slice.
 
+### v1.1.0
+- **GRID**: cuts by bars and beats instead of hits, for vocals, chord progressions and whole songs. Follows the bars of your DAW while you play, finds the tempo of files by itself, or cuts into 4 to 32 equal parts
+- **SNAP** moves grid lines to the hit next to them and evens out latency, **SHIFT** moves the whole grid. Cuts sit on zero crossings
+- **RANDOM** throws slices from the tape on the pads. Pads you kept stay, KEPT holds a throw you like, UNDO brings the last one back
+- **Whole songs**: files up to 10 minutes fit on the tape (2 minutes before)
+- **CHOKE**: pads in the same group cut each other off, like closed and open hi-hat
+- **KEYS** plays the selected pad over the whole keyboard, C3 is the original pitch
+- **NORMALIZE** brings dragged sounds up to full level
+- **Better sound**: new pitch engine without aliasing, sounds are stored in 32 bit exactly as they were played, no silent tail in short exports
+
 ### v1.0.0
 - **TAPE** listens to the sidechain input, two minutes long, pauses in silence. Every sound becomes a slice: chords, drums, anything. SENSITIVITY sets how easily a new slice starts
 - **KEEP** puts the last sound on the next free pad: button, sustain pedal or MIDI note B0

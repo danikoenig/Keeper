@@ -38,9 +38,139 @@ static float play (KeeperProcessor& p, int blocks, MidiBuffer m = {})
     for (int i = 0; i < blocks; ++i) { b.clear(); p.processBlock (b, m); m.clear(); last = b.getMagnitude (0, 512); }
     return last;
 }
+static void settle (KeeperProcessor& p) { for (int i = 0; i < 4000 && (p.reading() || p.tape.behind()); ++i) p.tick(); p.tick(); p.tick(); }
+struct Head : AudioPlayHead
+{
+    double ppq = 0, bpm = 120; bool on = true;
+    Optional<PositionInfo> getPosition() const override { PositionInfo i; i.setBpm (bpm); i.setPpqPosition (ppq); i.setIsPlaying (on); return i; }
+};
+static File tempWav (const char* n, const AudioBuffer<float>& f, double rate)
+{
+    File t = File::getSpecialLocation (File::tempDirectory).getChildFile (n); t.deleteFile();
+    WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> wr (wf.createWriterFor (new FileOutputStream (t), rate, 2, 24, {}, 0)); wr->writeFromAudioSampleBuffer (f, 0, f.getNumSamples()); return t;
+}
+static AudioBuffer<float> readWav (const File& f)
+{
+    AudioFormatManager fm; fm.registerBasicFormats(); std::unique_ptr<AudioFormatReader> rd (fm.createReaderFor (f)); AudioBuffer<float> a (2, (int) rd->lengthInSamples); rd->read (&a, 0, a.getNumSamples(), 0, true, true); return a;
+}
+static MidiBuffer note (int n, bool on, float v = 1.0f) { MidiBuffer m; m.addEvent (on ? MidiMessage::noteOn (1, n, v) : MidiMessage::noteOff (1, n), 0); return m; }
+
+static void neu11()
+{
+    const double sr = 48000.0;
+    // --- Klang: Sinus aufs Pad, Rest neben dem Sinus messen
+    auto residual = [&] (double f, float semis, double want, double fileRate)
+    {
+        AudioBuffer<float> in (2, (int) (fileRate * 3)); for (int i = 0; i < in.getNumSamples(); ++i) for (int c = 0; c < 2; ++c) in.setSample (c, i, 0.5f * (float) std::sin (MathConstants<double>::twoPi * f * i / fileRate));
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512);
+        q.loadFile (tempWav ("keeper-sine.wav", in, fileRate)); settle (q);
+        if (q.slices.empty()) return 999.0;
+        q.addManual (q.tape.begin() + 4800, q.tape.begin() + (int64) (sr * 2.9)); 
+        for (auto& x : q.slices) if (x.manual) { q.keepSlice (x.start, 0); break; }
+        q.set (KeeperIds::pad (0, "pitch"), semis);
+        AudioBuffer<float> b (2, 512); std::vector<double> y; auto m = note (36, true);
+        for (int i = 0; i < 60; ++i) { b.clear(); q.processBlock (b, m); m.clear(); if (i > 8) for (int k = 0; k < 512; ++k) y.push_back (b.getSample (0, k)); }
+        double sc = 0, ss = 0, cc = 0, cs = 0, ys = 0, yc = 0, e = 0; const double w = MathConstants<double>::twoPi * want / sr; ignoreUnused (sc);
+        for (size_t i = 0; i < y.size(); ++i) { const double a = std::sin (w * (double) i), c = std::cos (w * (double) i); ss += a * a; cc += c * c; cs += a * c; ys += y[i] * a; yc += y[i] * c; }
+        const double det = ss * cc - cs * cs, A = (ys * cc - yc * cs) / det, B = (yc * ss - ys * cs) / det;
+        for (size_t i = 0; i < y.size(); ++i) { const double d = y[i] - (want > 0 ? A * std::sin (w * (double) i) + B * std::cos (w * (double) i) : 0.0); e += d * d; }
+        return 10.0 * std::log10 (e / (double) y.size() / 0.125 + 1.0e-16);
+    };
+    const double r0 = residual (1000, 0, 1000, sr), r1 = residual (1000, 7, 1000 * std::exp2 (7 / 12.0), sr), r2 = residual (5000, -5, 5000 * std::exp2 (-5 / 12.0), sr),
+                 r3 = residual (15000, 12, 0, sr), r4 = residual (9000, 0, 9000, 44100);
+    std::printf ("      Fehler in dB: original %.1f, +7 st %.1f, -5 st %.1f, Spiegelung 15 kHz +12 st %.1f, Datei 44.1 auf 48 kHz %.1f\n", r0, r1, r2, r3, r4);
+    check (r0 < -120 && r1 < -75 && r2 < -75 && r3 < -70 && r4 < -70, "Klang: Tonhoehe sauber, keine Spiegelung");
+    {
+        AudioBuffer<float> in (2, 512 * 200); in.clear(); chord (in, sr, 0.0, 1.0, { 48, 55, 60 }, 0.002, 0.3);
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512); feed (q, in); AudioBuffer<float> z (2, (int) (sr * 2)); z.clear(); feed (q, z);
+        q.keepAll(); double d = 0; auto pd = q.getPad (0); const auto& a = pd->audio;
+        for (int i = 0; i < a.getNumSamples(); ++i) d = jmax (d, (double) std::abs (a.getSample (0, i) - in.getSample (0, i + (int) pd->tapeStart)));
+        MemoryBlock st; q.getStateInformation (st); KeeperProcessor w; w.setStateInformation (st.getData(), (int) st.getSize());
+        double d2 = 0; for (int i = 0; i < a.getNumSamples(); ++i) d2 = jmax (d2, (double) std::abs (w.getPad (0)->audio.getSample (0, i) - a.getSample (0, i)));
+        check (d == 0.0 && d2 == 0.0, "Aufnahme und Projekt: Sample fuer Sample gleich");
+    }
+    // --- Tempo und Raster einer ganzen Datei
+    for (double bpm : { 124.0, 96.0, 117.5 })
+    {
+        const double beat = 60.0 / bpm, len = bpm == 124.0 ? 300.0 : 40.0, off = 0.37; Random rnd (5);
+        AudioBuffer<float> f (2, (int) (sr * len)); f.clear();
+        for (int k = 0; off + k * beat < len - 1; ++k)
+        {
+            const int at = (int) ((off + k * beat) * sr); double ph = 0;
+            for (int i = 0; i < 9000; ++i) { const double t = i / sr; ph += (50 + 150 * std::exp (-t / 0.02)) / sr; const float v = (float) (0.6 * std::exp (-t / 0.08) * std::sin (MathConstants<double>::twoPi * ph)); for (int c = 0; c < 2; ++c) f.addSample (c, at + i, v); }
+            const int h = at + (int) (beat * 0.5 * sr); for (int i = 0; i < 2500; ++i) { const float v = 0.12f * std::exp (-(float) i / 700.0f) * (rnd.nextFloat() * 2 - 1); for (int c = 0; c < 2; ++c) f.addSample (c, h + i, v); }
+        }
+        if (len < 100) for (int k = 0; off + k * 4 * beat < len - 6; ++k) chord (f, sr, off + k * 4 * beat, 3.6 * beat, k % 2 ? std::initializer_list<int> { 48, 55, 60, 63 } : std::initializer_list<int> { 44, 51, 56, 60 }, 0.01, 1.0, 0.05f);
+        const File t = tempWav ("keeper-song.wav", f, sr);
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512); q.set ("mode", 1.0f);
+        const auto t0 = Time::getMillisecondCounterHiRes(); q.loadFile (t); const double tl = Time::getMillisecondCounterHiRes() - t0; settle (q);
+        double worst = 0; int n = 0; for (auto& x : q.slices) { const double b = ((double) x.start / sr - off) / (4 * beat); if (x.start / sr < off - 0.1) continue; const double dv = std::abs (b - std::round (b)) * 4 * beat; if (dv > 0.02 && n < 40) std::printf (" [%.3f]", x.start / sr); worst = jmax (worst, dv); ++n; }
+        std::printf ("      %.1f BPM: gefunden %.3f, %d Takte, groesste Abweichung %.1f ms, laden %.0f ms, alles %.0f ms\n", bpm, q.val ("bpm"), n, worst * 1000, tl, Time::getMillisecondCounterHiRes() - t0);
+        check (std::abs (q.val ("bpm") - bpm) < 0.06 && worst < 0.012 && std::abs (n - len / beat / 4) < 2.5, "Tempo gefunden, Takte sitzen");
+        {
+            q.set ("snap", 0.0f); q.tick(); double sum = 0, mx = 0; int m = 0;
+            for (auto& x : q.slices) { if (x.start / sr < off - 0.1) continue; const double b = ((double) x.start / sr - off) / (4 * beat), dv = (b - std::round (b)) * 4 * beat; sum += dv; mx = jmax (mx, std::abs (dv)); ++m; }
+            std::printf ("      ohne SNAP: im Mittel %.1f ms, hoechstens %.1f ms\n", sum / m * 1000, mx * 1000); check (mx < 0.02, "auch ohne SNAP auf dem Takt"); q.set ("snap", 1.0f); q.tick();
+        }
+        if (bpm == 124.0)
+        {
+            check (q.tape.head() - q.tape.begin() > (int64) (sr * 299), "ganzer Song auf dem Band");
+            // RANDOM: behaltene Pads bleiben, Rueckgaengig, Speichern
+            q.keepSlice (q.slices[5].start, 0); const auto keep = q.getPad (0);
+            check (q.randomize() == 15 && q.getPad (0) == keep && q.nextFreePad() < 0, "RANDOM fuellt 15 Pads, Pad 1 bleibt");
+            const auto a = q.getPad (4); q.setLocked (4, true); q.randomize(); check (q.getPad (4) == a && q.getPad (0) == keep && q.getPad (7) != a, "KEPT schuetzt einen Wurf");
+            const auto b7 = q.getPad (7); q.randomize(); q.undoRandom(); check (q.getPad (7) == b7, "UNDO holt den Wurf zurueck");
+            MemoryBlock st; q.getStateInformation (st); KeeperProcessor w; w.setStateInformation (st.getData(), (int) st.getSize());
+            check (w.getPad (7) && w.getPad (7)->audio.getNumSamples() == b7->audio.getNumSamples() && w.isLocked (4) && ! w.isLocked (7), "Wuerfe gespeichert und geladen");
+            q.clearTape(); check (q.slices.empty() && q.tape.length() < 121 && q.getPad (7) == b7, "CLEAR TAPE gibt den Song wieder frei");
+        }
+    }
+    // --- Live im Takt der DAW: Akkorde mit langem Ausklang, 28 ms zu spaet, dazwischen Hats
+    for (bool snap : { true, false })
+    {
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512); q.set ("mode", 1.0f); q.set ("grid", 2.0f); q.set ("snap", snap ? 1.0f : 0.0f);
+        Head h; h.bpm = 120; q.setPlayHead (&h);
+        AudioBuffer<float> f (2, (int) (sr * 16.5)); f.clear();
+        const std::initializer_list<int> ch[4] { { 48, 55, 60, 63 }, { 44, 51, 56, 60 }, { 46, 53, 58, 62 }, { 43, 50, 55, 58 } };
+        for (int k = 0; k < 8; ++k) chord (f, sr, k * 2.0 + 0.028, 1.95, ch[k % 4], 0.01, 1.2);
+        AudioBuffer<float> b (2, 512); MidiBuffer none;
+        for (int i = 0; i + 512 <= f.getNumSamples(); i += 512) { h.ppq = i / sr * 2.0; for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, f, c, i, 512); q.processBlock (b, none); if (i % 1536 == 0) q.tick(); }
+        h.on = false; for (int i = 0; i < 200; ++i) { b.clear(); q.processBlock (b, none); } settle (q); q.setPlayHead (nullptr);
+        std::printf ("      Raster 1 Takt, SNAP %s:", snap ? "an " : "aus"); int hit = 0;
+        for (auto& x : q.slices) { std::printf (" %.3f", x.start / sr); const double w = x.start / sr + 1024 / sr - (snap ? 0.026 : 0.0); if (std::abs (w / 2.0 - std::round (w / 2.0)) * 2.0 < 0.02) ++hit; }
+        std::printf ("\n"); check (hit >= 8 && (int) q.slices.size() <= 9, snap ? "ueberlappende Akkorde: Latenz ausgeglichen" : "ohne SNAP genau auf dem Takt");
+        if (snap) { q.set ("grid", 9.0f); q.tick(); std::printf ("      16 PARTS: %d\n", (int) q.slices.size()); check (q.slices.size() == 16, "in 16 gleiche Teile"); }
+    }
+    // --- CHOKE, KEYS, NORMALIZE
+    {
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512);
+        AudioBuffer<float> f (2, (int) (sr * 8)); f.clear(); chord (f, sr, 0.1, 1.5, { 60 }, 0.003, 0.2, 0.1f); chord (f, sr, 3.0, 1.5, { 64 }, 0.003, 0.2, 0.02f); feed (q, f); q.keepAll();
+        check (q.getPad (1) != nullptr && q.getPad (2) == nullptr, "zwei Toene");
+        q.set ("hold", 0.0f); q.set (KeeperIds::pad (1, "level"), -60.0f);
+        play (q, 10, note (36, true)); const float both = play (q, 10, note (37, true));
+        play (q, 300); q.set (KeeperIds::pad (0, "choke"), 1.0f); q.set (KeeperIds::pad (1, "choke"), 1.0f);
+        play (q, 10, note (36, true)); const float cut = play (q, 10, note (37, true)); play (q, 300);
+        q.set (KeeperIds::pad (1, "choke"), 2.0f); play (q, 10, note (36, true)); const float other = play (q, 10, note (37, true)); play (q, 300);
+        check (both > 0.02f && cut < 0.0001f && other > 0.02f, "CHOKE: nur dieselbe Gruppe schneidet ab");
+        q.set ("hold", 1.0f); q.set ("keys", 1.0f); q.uiPad = 0; q.tick();
+        auto freq = [&] (int n) { AudioBuffer<float> b (2, 512); auto m = note (n, true); int z = 0, tot = 0; float last = 0; for (int i = 0; i < 40; ++i) { b.clear(); q.processBlock (b, m); m.clear(); if (i > 4) for (int k = 0; k < 512; ++k) { const float v = b.getSample (0, k); if (last <= 0 && v > 0) ++z; last = v; ++tot; } } play (q, 30, note (n, false)); return z * sr / tot; };
+        const double f0 = freq (60), f1 = freq (67), f2 = freq (36); std::printf ("      KEYS: C3 %.1f Hz, G3 %.1f Hz, C1 %.1f Hz\n", f0, f1, f2);
+        check (std::abs (f1 / f0 - 1.498) < 0.02 && std::abs (f2 / f0 - 0.25) < 0.02, "KEYS: Tonhoehe stimmt");
+        play (q, 4, note (60, true)); play (q, 4, note (64, true)); play (q, 40, note (60, false)); const float still = play (q, 4), gone = play (q, 40, note (64, false));
+        check (still > 0.02f && gone < 0.001f, "KEYS: mehrstimmig, jede Taste laesst einzeln los"); q.set ("keys", 0.0f);
+        q.set (KeeperIds::pad (1, "level"), 0.0f);
+        const float quiet = readWav (q.exportPad (1)).getMagnitude (0, 48000); q.set ("norm", 1.0f); const auto w = readWav (q.exportPad (1)); const float loud = w.getMagnitude (0, w.getNumSamples());
+        std::printf ("      Export: %.3f, mit NORMALIZE %.3f\n", quiet, loud); check (quiet < 0.1f && std::abs (loud - 0.966f) < 0.002f, "NORMALIZE beim Export");
+        q.set ("all_s", 0.0f); q.set ("all_d", 40.0f); const auto w2 = readWav (q.exportPad (1)); check (w2.getNumSamples() < 48000 && w2.getNumSamples() > 1000, "kein stiller Rest in kurzen Sounds");
+        q.set ("all_s", 1.0f); q.set ("keys", 1.0f); q.uiPad = 0; q.tick(); MidiBuffer m; for (int i = 0; i < 32; ++i) m.addEvent (MidiMessage::noteOn (1, 40 + i, 1.0f), 0);
+        const auto t0 = Time::getMillisecondCounterHiRes(); play (q, 90, m); std::printf ("      32 Stimmen verstimmt: %.1f %% eines Kerns\n", (Time::getMillisecondCounterHiRes() - t0) / (90 * 512 / sr * 1000) * 100);
+    }
+}
+
 int main()
 {
     ScopedJuceInitialiser_GUI gui;
+    neu11();
     const double sr = 48000.0;
     const std::initializer_list<int> A { 48, 55, 60, 63 }, B { 44, 51, 56, 60 }, C { 46, 53, 58, 62 }, D { 43, 50, 55, 58 };
     struct Case { const char* n; double att, rel, len; };
@@ -129,7 +259,7 @@ int main()
         AudioBuffer<float> f (2, (int) (44100 * 10)); f.clear(); for (int i = 0; i < 20; ++i) chord (f, 44100, i * 0.5, 0.3, i % 2 ? A : C, 0.004, 0.1);
         File t = File::getSpecialLocation (File::tempDirectory).getChildFile ("keeper-test.wav"); t.deleteFile();
         WavAudioFormat wf; std::unique_ptr<AudioFormatWriter> wr (wf.createWriterFor (new FileOutputStream (t), 44100, 2, 24, {}, 0)); wr->writeFromAudioSampleBuffer (f, 0, f.getNumSamples()); wr.reset();
-        check (p.loadFile (t), "Datei laden"); std::printf ("      %d Akkorde aus der Datei (20 gespielt)\n", (int) p.slices.size());
+        check (p.loadFile (t), "Datei laden"); settle (p); std::printf ("      %d Akkorde aus der Datei (20 gespielt)\n", (int) p.slices.size());
         for (auto& s : p.slices) std::printf (" %.2f", (s.start - p.slices[0].start) / sr); std::printf ("\n");
         check (p.slices.size() == 20, "alle Akkorde der Datei gefunden");
         const auto a = p.slices[2].start + 5000; check (p.addManual (a, a + 20000), "eigene Markierung");
@@ -219,6 +349,21 @@ int main()
         std::unique_ptr<AudioProcessorEditor> e (q.createEditor());
         auto im = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
         FileOutputStream o (File::getCurrentWorkingDirectory().getChildFile ("shot-site.png")); o.setPosition (0); o.truncate(); PNGImageFormat().writeImageToStream (im, o);
+    }
+    // Bild GRID: Akkordfolge mit Beat, 1 Takt, gewuerfelt
+    {
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512);
+        AudioBuffer<float> f (2, (int) (sr * 32)); f.clear(); const double beat = 60.0 / 122.0; Random rnd (9);
+        const std::initializer_list<int> ch[8] { A, B, C, D, A, C, B, D };
+        for (int k = 0; k < 16; ++k) chord (f, sr, 0.2 + k * 4 * beat, (1.2 + 2.6 * rnd.nextDouble()) * beat, ch[k % 8], 0.01, 0.9, 0.09f + 0.07f * rnd.nextFloat());
+        for (int k = 0; k < 62; ++k) for (int i = 0; i < 6000; ++i) { const double t = i / sr; const float v = 0.35f * (float) (std::exp (-t / 0.05) * std::sin (MathConstants<double>::twoPi * (52 * t + 3 * (1 - std::exp (-t / 0.02))))); const int at = (int) ((0.2 + k * beat) * sr) + i; if (at < f.getNumSamples()) for (int c = 0; c < 2; ++c) f.addSample (c, at, v); }
+        q.set ("mode", 1.0f); q.set ("grid", 3.0f); q.loadFile (tempWav ("keeper-chords.wav", f, sr)); settle (q);
+        std::printf ("      Bild GRID: %.2f BPM, %d Slices\n", q.val ("bpm"), (int) q.slices.size());
+        Random::getSystemRandom().setSeed (4); q.randomize(); q.setLocked (0, true); q.setLocked (5, true); q.uiPad = 5; q.set (KeeperIds::pad (2, "choke"), 1.0f); q.set (KeeperIds::pad (3, "choke"), 1.0f); q.set ("norm", 1.0f); play (q, 3);
+        q.tick(); q.messageTicks = 0;
+        std::unique_ptr<AudioProcessorEditor> e (q.createEditor());
+        auto im = e->createComponentSnapshot (e->getLocalBounds(), true, 2.0f);
+        FileOutputStream o (File::getCurrentWorkingDirectory().getChildFile ("shot-grid.png")); o.setPosition (0); o.truncate(); PNGImageFormat().writeImageToStream (im, o);
     }
     std::printf ("\n%s\n", fails ? "FEHLER" : "ALLE TESTS OK");
     return fails;

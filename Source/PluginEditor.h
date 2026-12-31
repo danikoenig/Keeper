@@ -136,7 +136,13 @@ public:
     void resized() override;
     void paint (juce::Graphics& g) override { g.fillAll (T().bgBottom); }
     bool isInterestedInFileDrag (const juce::StringArray&) override { return true; }
-    void filesDropped (const juce::StringArray& f, int, int) override { if (! f.isEmpty()) proc.loadFile (juce::File (f[0])); }
+    void filesDropped (const juce::StringArray& f, int, int) override
+    {
+        if (f.isEmpty() || ! proc.loadFile (juce::File (f[0]))) return;
+        // Anfang der Datei zeigen, nicht das Ende. Sobald live gespielt wird, wieder das Jetzt
+        tapeView.back = juce::jmax (0.0, (double) (proc.tape.head() - proc.tape.begin()) / juce::jmax (1.0, proc.tape.rate()) - tapeView.viewSec * 0.98);
+        showsFile = true;
+    }
     bool shouldDropFilesWhenDraggedExternally (const juce::DragAndDropTarget::SourceDetails&, juce::StringArray&, bool&) override;
 
     KeeperProcessor& proc;
@@ -168,14 +174,31 @@ private:
     juce::TextButton keepBtn { "KEEP" }, clearTapeBtn { "CLEAR TAPE" }, allBtn { "ALL PADS" }, ownBtn { "THIS PAD" },
                      clearPadBtn { "CLEAR PAD" };
     juce::TextButton keepAllBtn { "KEEP ALL" }, clearAllBtn { "CLEAR ALL PADS" };
-    juce::TextButton followBtn { "AUTO SELECT" };
-    std::unique_ptr<juce::ParameterAttachment> followAtt;
+    // Schalter fuer einen Parameter, ein Knopf
+    struct Switch : juce::TextButton
+    {
+        using juce::TextButton::TextButton;
+        void bind (juce::RangedAudioParameter* p)
+        {
+            att = std::make_unique<juce::ParameterAttachment> (*p, [this] (float v) { on = v > 0.5f; getProperties().set ("on", on); repaint(); });
+            att->sendInitialUpdate();
+            onClick = [this] { att->setValueAsCompleteGesture (on ? 0.0f : 1.0f); };
+        }
+        std::unique_ptr<juce::ParameterAttachment> att;
+        bool on = false;
+    };
+    Switch followBtn { "AUTO SELECT" }, normBtn { "NORMALIZE" }, snapBtn { "SNAP" };
+    juce::TextButton randomBtn { "RANDOM" }, undoBtn { "UNDO" }, detectBtn { "DETECT BPM" }, chokeBtn { "CHOKE" }, lockBtn { "KEPT" };
+    juce::ComboBox gridBox;
+    std::unique_ptr<juce::ComboBoxParameterAttachment> gridAtt;
     int lastMidiHit = 0;
     DragKitButton dragKit { proc };
-    Toggle2 listen { "OFF", "LISTEN" }, hold { "TRIGGER", "HOLD" }, mono { "POLY", "MONO" };
-    ParamKnob sens, att, dec, sus, rel, pitch, level, vel, outK;
+    Toggle2 listen { "OFF", "LISTEN" }, hold { "TRIGGER", "HOLD" }, mono { "POLY", "MONO" }, mode { "HITS", "GRID" }, keys { "PADS", "KEYS" };
+    ParamKnob sens, att, dec, sus, rel, pitch, level, vel, outK, bpm, shift;
     juce::TooltipWindow tips { this, 700 };
     int theme = -1, lastPad = -1, lastVersion = -1;
     bool lastOwn = false;
+    int lastMode = -1;
+    bool showsFile = false;
     friend class TapeView;
 };

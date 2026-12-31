@@ -1,19 +1,27 @@
 #include "Tape.h"
 #include <algorithm>
 #include <cmath>
+#include <complex>
 
 using namespace juce;
 
 void Tape::prepare (double sampleRate)
 {
     if (sampleRate == sr && cap > 0) return;
-    SpinLock::ScopedLockType sl (writeLock);
     sr = sampleRate;
-    cap = (int) (sr * seconds) / hop * hop;
+    resize (seconds);
+}
+
+void Tape::resize (double secs)
+{
+    SpinLock::ScopedLockType sl (writeLock);
+    SpinLock::ScopedLockType sm (markLock);
+    cap = (int) (sr * secs) / hop * hop;
+    ++gen;
     ring.setSize (2, cap);
     ring.clear();
     written.store (0); isPaused.store (true);
-    clearedAt = 0; quiet = 1 << 30; numStops = 0;
+    clearedAt = 0; quiet = 1 << 30; numStops = numAnchors = numPendStops = numPendAnchors = 0;
     window.resize ((size_t) winSize);
     for (int i = 0; i < winSize; ++i) window[(size_t) i] = 0.5f - 0.5f * std::cos (MathConstants<float>::twoPi * (float) i / (float) winSize);
     work.assign ((size_t) winSize * 2, 0.0f);
@@ -43,10 +51,34 @@ void Tape::addStop (int64 pos)
     stops[(size_t) (numStops++ % (int) stops.size())] = pos;
 }
 
-void Tape::write (const float* l, const float* r, int n, bool listening)
+void Tape::addAnchor (const TapeAnchor& a)
+{
+    if (numAnchors > 0 && anchors[(size_t) ((numAnchors - 1) % (int) anchors.size())].pos == a.pos) --numAnchors;
+    anchors[(size_t) (numAnchors++ % (int) anchors.size())] = a;
+}
+
+void Tape::flushMarks()
+{
+    if (numPendStops + numPendAnchors == 0) return;
+    SpinLock::ScopedTryLockType sm (markLock);
+    if (! sm.isLocked()) return;   // naechster Block versucht es wieder
+    for (int i = 0; i < numPendStops; ++i) addStop (pendStops[(size_t) i]);
+    for (int i = 0; i < numPendAnchors; ++i) addAnchor (pendAnchors[(size_t) i]);
+    numPendStops = numPendAnchors = 0;
+}
+
+std::vector<TapeAnchor> Tape::getAnchors() const
+{
+    SpinLock::ScopedLockType sm (markLock);
+    std::vector<TapeAnchor> v;
+    for (int i = jmax (0, numAnchors - (int) anchors.size()); i < numAnchors; ++i) v.push_back (anchors[(size_t) (i % (int) anchors.size())]);
+    return v;
+}
+
+void Tape::write (const float* l, const float* r, int n, bool listening, const HostTime& t)
 {
     SpinLock::ScopedTryLockType sl (writeLock);
-    if (! sl.isLocked() || cap == 0 || n <= 0) return;
+    if (! sl.isLocked() || cap == 0 || n <= 0) return;   // gesperrt nur, waehrend eine Datei aufs Band kommt
     float pk = 0.0f;
     if (listening)
     {
@@ -57,20 +89,38 @@ void Tape::write (const float* l, const float* r, int n, bool listening)
     if (loud) quiet = 0; else if (quiet < 1 << 29) quiet += n;
     // nach einer Sekunde Stille haelt das Band an, Pausen brauchen keinen Platz
     const bool run = listening && quiet < (int) sr;
-    if (run) { isPaused.store (false); put (l, r, n); }
+    if (run)
+    {
+        const bool jump = t.playing != lastPlaying || (t.playing && (std::abs (t.ppq - nextPpq) > 0.01 || std::abs (t.bpm - lastBpm) > 0.001));
+        if ((isPaused.load() || jump) && numPendAnchors < (int) pendAnchors.size())
+            pendAnchors[(size_t) numPendAnchors++] = { written.load(), t.ppq, t.bpm, t.playing ? TapeAnchor::host : TapeAnchor::stopped };
+        isPaused.store (false);
+        put (l, r, n);
+    }
     else if (! isPaused.load())
     {
-        addStop (written.load());
+        if (numPendStops < (int) pendStops.size()) pendStops[(size_t) numPendStops++] = written.load();
         isPaused.store (true);
     }
+    lastPlaying = t.playing; lastBpm = t.bpm;
+    nextPpq = t.ppq + n / sr * t.bpm / 60.0;
+    flushMarks();
 }
 
 void Tape::inject (const AudioBuffer<float>& b)
 {
-    SpinLock::ScopedLockType sl (writeLock);
     if (cap == 0 || b.getNumSamples() == 0) return;
+    // lange Dateien bekommen ein laengeres Band
+    const double need = b.getNumSamples() / sr + 2.0;
+    if (need > length()) { resize (jmin (need, maxSeconds)); clearedAt = 0; }
+    SpinLock::ScopedLockType sl (writeLock);
+    SpinLock::ScopedLockType sm (markLock);
+    for (int i = 0; i < numPendStops; ++i) addStop (pendStops[(size_t) i]);
+    for (int i = 0; i < numPendAnchors; ++i) addAnchor (pendAnchors[(size_t) i]);
+    numPendStops = numPendAnchors = 0;
     addStop (written.load());
     const int n = jmin (b.getNumSamples(), cap - (int) sr);
+    addAnchor ({ written.load(), 0.0, 0.0, TapeAnchor::file });
     put (b.getReadPointer (0), b.getReadPointer (jmin (1, b.getNumChannels() - 1)), n);
     // eine Fensterlaenge Stille, damit auch das Ende ausgewertet wird
     std::vector<float> zero ((size_t) (winSize + hop * 10), 0.0f);
@@ -80,7 +130,11 @@ void Tape::inject (const AudioBuffer<float>& b)
     quiet = 1 << 30;
 }
 
-void Tape::clear() { clearedAt = written.load(); }
+void Tape::clear()
+{
+    if (length() > seconds + 1.0) { resize (seconds); clearedAt = 0; return; }
+    clearedAt = written.load();
+}
 
 int64 Tape::begin() const
 {
@@ -109,10 +163,11 @@ int Tape::zeroCross (int64 pos, int maxDist) const
     return 0;
 }
 
-bool Tape::analyse()
+bool Tape::analyse (double budgetMs)
 {
     if (cap == 0) return false;
     const int64 w = written.load();
+    const double t0 = Time::getMillisecondCounterHiRes();
     bool news = false;
 
     if (w - blocksDone * blockSize > cap) blocksDone = (w - cap) / blockSize + 1;
@@ -141,6 +196,7 @@ bool Tape::analyse()
         }
         flux[(size_t) (framesDone % (int64) flux.size())] = sum / std::sqrt ((float) hiBin);
         news = true;
+        if ((framesDone & 15) == 0 && Time::getMillisecondCounterHiRes() - t0 > budgetMs) { ++framesDone; break; }
     }
     return news;
 }
@@ -179,11 +235,9 @@ int64 Tape::refine (int frame)
     return pos;
 }
 
-std::vector<TapeSlice> Tape::slices (float sensitivity)
+std::vector<int64> Tape::onsets (float sensitivity)
 {
-    std::vector<TapeSlice> out;
-    if (cap == 0) return out;
-    const int64 b = begin(), w = written.load();
+    const int64 b = begin();
     const int64 f0 = b / hop, f1 = framesDone;
     while (! refined.empty() && refined.begin()->first < f0 - 20) refined.erase (refined.begin());
     const auto fl = [this] (int64 f) { return flux[(size_t) (f % (int64) flux.size())]; };
@@ -195,7 +249,7 @@ std::vector<TapeSlice> Tape::slices (float sensitivity)
     int64 last = -1000000;
     float valley = 0.0f, lastPeak = 0.0f;                             // dazwischen muss es ruhiger werden
     double run = 0.0; int cnt = 0;                                    // gleitender Mittelwert davor
-    for (int64 f = f0; f < f1 - (paused() ? 0 : ahead); ++f)
+    for (int64 f = f0; f < f1 - (paused() && ! behind() ? 0 : ahead); ++f)
     {
         const float v = fl (f);
         const float mean = (float) (run / around);                    // vor dem Bandanfang war Stille
@@ -218,10 +272,18 @@ std::vector<TapeSlice> Tape::slices (float sensitivity)
         last = p;
         lastPeak = valley = v;
     }
+    return starts;
+}
 
+std::vector<TapeSlice> Tape::slices (float sensitivity)
+{
+    std::vector<TapeSlice> out;
+    if (cap == 0) return out;
+    const auto starts = onsets (sensitivity);
+    const int64 w = behind() ? framesDone * hop : written.load();
     std::vector<int64> st;
     {
-        SpinLock::ScopedLockType sl (writeLock);
+        SpinLock::ScopedLockType sl (markLock);
         for (int i = jmax (0, numStops - (int) stops.size()); i < numStops; ++i)
             st.push_back (stops[(size_t) (i % (int) stops.size())]);
     }
@@ -255,4 +317,155 @@ AudioBuffer<float> Tape::copy (int64 a, int64 e) const
         done += k;
     }
     return o;
+}
+
+std::vector<TapeSlice> Tape::grid (const GridSpec& gs)
+{
+    std::vector<TapeSlice> out;
+    if (cap == 0) return out;
+    const auto on = onsets (0.6f);
+    const int64 b = begin(), w = behind() ? framesDone * hop : written.load();
+    std::vector<int64> st;
+    {
+        SpinLock::ScopedLockType sl (markLock);
+        for (int i = jmax (0, numStops - (int) stops.size()); i < numStops; ++i) st.push_back (stops[(size_t) (i % (int) stops.size())]);
+    }
+    const auto an = getAnchors();
+    const int64 minLen = (int64) (sr * 0.04), shift = (int64) (sr * gs.shiftMs * 0.001);
+    for (size_t i = 0; i < an.size(); ++i)
+    {
+        int64 s = an[i].pos, e = i + 1 < an.size() ? an[i + 1].pos : w;
+        bool closed = i + 1 < an.size();
+        for (auto q : st) if (q > s && q <= e) { e = q; closed = true; break; }
+        if (closed) while (e - s > blockSize * 4 && peak (e / blockSize - 1) < 0.0007f && an[i].kind != TapeAnchor::file) e -= blockSize;
+        if (e <= b || e - s < minLen) continue;
+
+        // Nullpunkt: Takt des Hosts, sonst der erste Anschlag
+        const double bpm = an[i].kind == TapeAnchor::host ? an[i].bpm : gs.bpm;
+        double step = gs.beats * 60.0 / jmax (20.0, bpm) * sr, origin = (double) s;
+        const auto firstOn = std::lower_bound (on.begin(), on.end(), s - (int64) (sr * 0.005));
+        const int64 fo = firstOn != on.end() && *firstOn < e ? *firstOn : s;
+        if (gs.parts > 0)
+        {
+            const int64 from = fo - s < (int64) (sr * 0.05) ? s : fo;
+            origin = (double) from;
+            step = (double) (e - from) / gs.parts;
+        }
+        else if (an[i].kind == TapeAnchor::host)
+        {
+            const double beat = 60.0 / jmax (20.0, bpm) * sr;
+            origin = (double) s + (std::ceil (an[i].ppq / gs.beats - 1.0e-6) * gs.beats - an[i].ppq) * beat;
+        }
+        else if (an[i].kind == TapeAnchor::file && gs.origin >= 0.0) origin = gs.origin;
+        else origin = fo - s < (int64) (sr * 0.05) ? (double) s : (double) fo;
+        if (step < (double) minLen) continue;
+
+        std::vector<int64> lines;
+        const auto k0 = (int64) std::floor (((double) s - origin) / step) , k1 = (int64) std::ceil (((double) e - origin) / step);
+        const int64 win = jmin ((int64) (sr * 0.045), (int64) (step * 0.2));
+        // Laeuft alles gleichmaessig zu spaet (Latenz), rutschen auch die Linien ohne eigenen Anschlag mit
+        double late = 0.0;
+        if (gs.snap && gs.parts == 0)
+        {
+            std::vector<double> off;
+            for (auto it = std::lower_bound (on.begin(), on.end(), s); it != on.end() && *it < e; ++it)
+            {
+                const double rel = ((double) *it - origin - (double) shift) / step, d = (rel - std::round (rel)) * step;
+                if (std::abs (d) <= (double) win) off.push_back (d);
+            }
+            if (off.size() >= 4) { std::nth_element (off.begin(), off.begin() + (int) off.size() / 2, off.end()); late = off[off.size() / 2]; }
+        }
+        for (int64 k = k0; k <= k1; ++k)
+        {
+            if (gs.parts > 0 && (k < 0 || k >= gs.parts)) continue;
+            int64 p = (int64) std::llround (origin + (double) k * step) + shift;
+            bool hit = false;
+            if (gs.snap)
+            {
+                // zu frueh oder zu spaet gespielt: die Linie geht zum Anschlag
+                auto it = std::lower_bound (on.begin(), on.end(), p - win);
+                int64 best = -1;
+                for (; it != on.end() && *it <= p + win; ++it) if (best < 0 || std::abs (*it - p) < std::abs (best - p)) best = *it;
+                if (best >= 0) { p = best; hit = true; }
+            }
+            if (! hit) p += (int64) late;
+            if (! hit) p += zeroCross (p, (int) (sr * 0.0015));
+            if (p < s) p = s;
+            if (p < b || p >= e - minLen) continue;
+            if (! lines.empty() && p - lines.back() < minLen) { if (hit) lines.back() = p; continue; }
+            lines.push_back (p);
+        }
+        for (size_t k = 0; k < lines.size(); ++k)
+        {
+            TapeSlice t;
+            t.start = lines[k];
+            const bool lastOne = k + 1 == lines.size();
+            t.end = lastOne ? e : lines[k + 1];
+            t.open = lastOne && ! closed;
+            float pk = 0.0f;
+            for (int64 q = t.start / blockSize; q <= t.end / blockSize && pk < 0.001f; ++q) pk = jmax (pk, peak (q));
+            if (pk >= 0.001f || t.open) out.push_back (t);
+        }
+    }
+    return out;
+}
+
+double Tape::detectTempo (int64 from, int64 to, double& phase) const
+{
+    const int64 f0 = jmax ((int64) 0, from / hop, framesDone - (int64) flux.size() + 1), f1 = jmin (framesDone, to / hop);
+    const int n = (int) jmin (f1 - f0, (int64) (sr / hop * 180.0));   // drei Minuten genuegen
+    phase = (double) from;
+    if (n < (int) (sr / hop * 2.0)) return 0.0;
+    std::vector<float> v ((size_t) n);
+    double mean = 0.0;
+    for (int i = 0; i < n; ++i) { v[(size_t) i] = jmin (12.0f, flux[(size_t) ((f0 + i) % (int64) flux.size())]); mean += v[(size_t) i]; }
+    mean /= n;
+    for (auto& x : v) x = jmax (0.0f, x - (float) mean);
+    const double fps = sr / hop;
+    // grob: Aehnlichkeit mit sich selbst nach 1 bis 4 Schlaegen
+    auto corr = [&] (double lagF)
+    {
+        const int l = (int) lagF; const float fr = (float) (lagF - l);
+        double c = 0.0; int cnt = 0;
+        for (int i = 0; i + l + 1 < n; ++i, ++cnt) c += v[(size_t) i] * (v[(size_t) (i + l)] * (1.0f - fr) + v[(size_t) (i + l + 1)] * fr);
+        return cnt > 0 ? c / cnt : 0.0;
+    };
+    double best = 0.0, bpm = 0.0;
+    for (double t = 72.0; t < 176.0; t *= 1.004)
+    {
+        const double beat = fps * 60.0 / t;
+        double c = 0.0; int used = 0;
+        for (int k : { 1, 2, 4 }) if (beat * k < n * 0.7) { c += corr (beat * k); ++used; }
+        if (used == 0) continue;
+        c = c / used * std::exp (-0.5 * square (std::log2 (t / 120.0) / 0.9));   // im Zweifel nahe bei 120
+        if (c > best) { best = c; bpm = t; }
+    }
+    if (best <= 0.0) return 0.0;
+    // fein: Schwingung mit einem, zwei und vier Schlaegen ueber die ganze Laenge
+    auto comb = [&] (double t, double* ang)
+    {
+        double sum = 0.0;
+        for (int h : { 1, 2, 4 })
+        {
+            const double w = MathConstants<double>::twoPi * t / 60.0 / fps * h;
+            std::complex<double> z (1.0, 0.0), acc (0.0, 0.0); const std::complex<double> rot (std::cos (w), -std::sin (w));
+            for (int i = 0; i < n; ++i) { acc += z * (double) v[(size_t) i]; z *= rot; }
+            sum += std::abs (acc);
+            if (h == 1 && ang != nullptr) *ang = -std::arg (acc);
+        }
+        return sum;
+    };
+    for (double width : { 0.012, 0.002, 0.0003 })
+    {
+        double b = -1.0, at = bpm;
+        for (int k = -12; k <= 12; ++k) { const double t = bpm * (1.0 + width * k / 12.0), c = comb (t, nullptr); if (c > b) { b = c; at = t; } }
+        bpm = at;
+    }
+    // gerade Tempi sind viel wahrscheinlicher
+    const double drift = std::abs (bpm - std::round (bpm)) / bpm * n / fps;   // Sekunden Abweichung am Ende
+    if (drift < 0.03 || std::abs (bpm - std::round (bpm)) < 0.03) bpm = std::round (bpm);
+    double ang = 0.0; comb (bpm, &ang);
+    const double beat = fps * 60.0 / bpm;
+    phase = (double) (f0 * hop) + std::fmod (ang / MathConstants<double>::twoPi + 1.0, 1.0) * beat * hop + winSize * 0.8;
+    return bpm;
 }

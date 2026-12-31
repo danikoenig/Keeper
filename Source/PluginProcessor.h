@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory>
 #include "Tape.h"
+#include "Sinc.h"
 #if KEEPER_HAS_CLAP
  #include <clap-juce-extensions/clap-juce-extensions.h>
 #endif
@@ -24,6 +25,7 @@ struct PadSound
     double rate = 44100.0;
     juce::String file;                // Datei im Projekt-Ordner
     juce::int64 tapeStart = -1;       // Herkunft auf dem Band
+    int tapeGen = -1;
 };
 using SoundPtr = std::shared_ptr<const PadSound>;
 
@@ -75,10 +77,21 @@ public:
     void removeManual (juce::int64 start);
     void clearTape();
     bool loadFile (const juce::File&);                   // Datei aufs Band
+    const TapeSlice* find (juce::int64 at) const;        // Slice, die hier beginnt (Rasterlinien duerfen leicht wandern)
+    void detectBpm();                                    // Tempo des letzten Stuecks ohne Host-Takt
+    void setBarStart (juce::int64 pos) { fileOrigin = (double) pos; dirty = true; }
+    bool reading() const { return loading; }
+    bool gridOn() const { return val ("mode") > 0.5f; }
+    std::atomic<double> hostBpm { 0.0 };
 
     void keepLast();                                     // KEEP: den zuletzt gespielten Akkord behalten
     int keepSlice (juce::int64 start, int pad = -1);     // auf ein Pad (-1 = naechstes freies), liefert das Pad oder -1
     int keepAll();                                       // alles vom Band der Reihe nach auf freie Pads
+    int randomize();                                     // zufaellige Slices auf alle Pads, die nicht behalten sind
+    void undoRandom();
+    bool canUndo() const { return ! undo.empty(); }
+    bool isLocked (int p) const { return locked[(size_t) p]; }
+    void setLocked (int p, bool on) { locked[(size_t) p] = on; ++version; }
     int nextFreePad() const;
     void clearPad (int);
     void swapPads (int a, int b);
@@ -110,20 +123,23 @@ private:
         bool active = false, released = false, killing = false;
         int pad = -1, note = -1;       // pad -1 = Vorhoeren
         SoundPtr snd;
-        double pos = 0, end = 0;
+        double pos = 0, end = 0, semis = 0;
         float vel = 1, env = 0, kill = 1;
         int stage = 0;                 // 0 Attack, 1 Decay/Sustain, 2 Release
         int age = 0;
     };
     struct Event { int type; int pad; float vel; SoundPtr snd; };   // 0 an, 1 aus, 2 Vorhoeren an, 3 Vorhoeren aus
     void timerCallback() override { tick(); }
-    void start (int pad, int note, float vel, const SoundPtr&);
+    void start (int pad, int note, float vel, const SoundPtr&, bool keys = false);
     void stop (int pad, int note);
     void render (juce::AudioBuffer<float>&, int from, int n);
     void put (int pad, std::shared_ptr<PadSound>);
+    std::shared_ptr<PadSound> grabSlice (const TapeSlice&) const;
+    static void normalize (juce::AudioBuffer<float>&);
+    GridSpec gridSpec() const;
     void remember (const SoundPtr&);
     static juce::File cacheDir();
-    juce::File writeWav (const juce::File&, const juce::AudioBuffer<float>&, double rate) const;
+    juce::File writeWav (const juce::File&, const juce::AudioBuffer<float>&, double rate, bool exact = false) const;
     void send (Event);
 
     std::array<Voice, 32> voices;
@@ -137,13 +153,20 @@ private:
     bool pedalDown = false;
     float lastKeepParam = 0.0f;
     std::vector<TapeSlice> manual;
-    float lastSens = -1.0f;
+    bool dirty = true, loading = false;
+    int ticks = 0;
+    std::array<float, 6> lastSet {};
+    double fileOrigin = -1.0;
+    std::array<bool, KeeperIds::numPads> locked {};
+    struct Undo { std::array<SoundPtr, KeeperIds::numPads> pads; std::array<bool, KeeperIds::numPads> locked; std::array<float, KeeperIds::numPads * 2> cut; };
+    std::vector<Undo> undo;
+    std::atomic<int> keysPad { 0 };
     double sr = 44100.0;
     float outGain = 1.0f;
     juce::AudioFormatManager formats;
 
-    struct PadP { std::atomic<float> *own, *a, *d, *s, *r, *pitch, *level, *start, *end; };
+    struct PadP { std::atomic<float> *own, *a, *d, *s, *r, *pitch, *level, *start, *end, *choke; };
     std::array<PadP, KeeperIds::numPads> pp {};
-    std::atomic<float> *pA, *pD, *pS, *pR, *pHold, *pMono, *pListen, *pKeep, *pOut, *pVel;
+    std::atomic<float> *pA, *pD, *pS, *pR, *pHold, *pMono, *pListen, *pKeep, *pOut, *pVel, *pKeys;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KeeperProcessor)
 };
