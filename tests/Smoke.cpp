@@ -304,6 +304,33 @@ int main()
         const auto t0 = Time::getMillisecondCounterHiRes(); for (int i = 0; i < 50; ++i) q.tape.slices (0.5f);
         std::printf ("      Auswertung voll: %.2f ms\n", (Time::getMillisecondCounterHiRes() - t0) / 50.0);
     }
+    // KEYBOARD RANGE: Standard, Learn, Speichern, alte Projekte
+    {
+        const File df = KeyRange::defaultFile(); const String had = df.existsAsFile() ? df.loadFileAsString() : String(); df.deleteFile();
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512);
+        AudioBuffer<float> f (2, (int) (sr * 8)); f.clear(); for (int i = 0; i < 3; ++i) chord (f, sr, 0.1 + i * 2.0, 0.5, i % 2 ? A : B, 0.004, 0.1); feed (q, f); q.keepAll();
+        auto h = [&] (int i) { return q.padHits[(size_t) i].load(); };
+        play (q, 2, note (36, true)); check (h (0) == 1, "KEYBOARD RANGE: Standard C1");
+        q.keyRange.set (60); play (q, 2, note (60, true)); play (q, 2, note (36, true)); play (q, 2, note (61, true)); check (h (0) == 2 && h (1) == 1, "KEYBOARD RANGE: Pad 1 auf C3, C1 stumm");
+        q.clearPad (2); q.tick(); play (q, 2, note (59, true)); q.tick(); check (q.getPad (2) != nullptr, "KEYBOARD RANGE: KEEP liegt auf B2");
+        const auto w1 = readWav (q.exportPad (1)); check (w1.getMagnitude (0, w1.getNumSamples()) > 0.02f, "KEYBOARD RANGE: Export klingt");
+        MemoryBlock st2; q.getStateInformation (st2); { KeeperProcessor w; w.setStateInformation (st2.getData(), (int) st2.getSize()); check (w.keyRange.note() == 60, "KEYBOARD RANGE: im Projekt gespeichert"); }
+        q.keyRange.handle (9005, "Pad 1"); play (q, 2, note (53, true)); check (q.keyRange.note() == 53 && h (0) == 3, "KEYBOARD RANGE: Learn, Taste spielt gleich Pad 1");
+        KeyRange::writeDefault (60); { KeeperProcessor w; const bool a = w.keyRange.note() == 60;
+            auto xml = AudioProcessor::getXmlFromBinary (st2.getData(), (int) st2.getSize()); xml->getChildByName ("PADS")->removeAttribute ("keyBase");
+            MemoryBlock old; AudioProcessor::copyXmlToBinary (*xml, old); w.setStateInformation (old.getData(), (int) old.getSize()); check (a && w.keyRange.note() == 36, "KEYBOARD RANGE: Standard fuer neue, altes Projekt bleibt auf C1"); }
+        if (had.isNotEmpty()) df.replaceWithText (had); else df.deleteFile();
+    }
+    // Menue KEYBOARD RANGE ansehen
+    {
+        KeeperProcessor q; q.setPlayConfigDetails (2, 2, sr, 512); q.prepareToPlay (sr, 512); q.keyRange.set (60); play (q, 2);
+        KeeperLook lf; lf.setTheme (&KeeperColours::themeFor (0)); PopupMenu m, s; m.setLookAndFeel (&lf); q.keyRange.addTo (m, "Pad 1", &lf);
+        for (PopupMenu::MenuItemIterator it (m); it.next();) if (it.getItem().subMenu) s = *it.getItem().subMenu;
+        std::unique_ptr<AudioProcessorEditor> e (q.createEditor()); MessageManager::getInstance()->runDispatchLoopUntil (100);
+        s.setLookAndFeel (&lf); s.showMenuAsync (PopupMenu::Options().withParentComponent (e.get()).withTargetScreenArea ({ 700, 100, 10, 10 })); MessageManager::getInstance()->runDispatchLoopUntil (300);
+        { auto im = e->createComponentSnapshot (e->getLocalBounds(), true, 1.0f); FileOutputStream o (File::getCurrentWorkingDirectory().getChildFile ("shot-c3.png")); o.setPosition (0); o.truncate(); PNGImageFormat().writeImageToStream (im, o); }
+        PopupMenu::dismissAllActiveMenus(); MessageManager::getInstance()->runDispatchLoopUntil (100);
+    }
     // Bilder
     auto shot = [] (KeeperProcessor& q, const char* n)
     {

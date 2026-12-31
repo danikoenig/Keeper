@@ -6,6 +6,7 @@
 #include <memory>
 #include "Tape.h"
 #include "Sinc.h"
+#include "KeyRange.h"
 #if KEEPER_HAS_CLAP
  #include <clap-juce-extensions/clap-juce-extensions.h>
 #endif
@@ -13,8 +14,7 @@
 namespace KeeperIds
 {
     constexpr int numPads = 16;
-    constexpr int firstNote = 36;   // C1 = Pad 1 (Zaehlung wie Ableton/Bitwig)
-    constexpr int keepNote = 35;    // B0 = KEEP
+    // Pad 1 liegt auf keyRange.note(), KEEP eine Taste darunter (Standard C1 und B0)
     inline juce::String pad (int i, const char* what) { return "p" + juce::String (i + 1) + "_" + what; }
 }
 
@@ -64,6 +64,7 @@ public:
     bool isInputMain (int) override { return false; }   // dasselbe fuer CLAP (Bitwig)
    #endif
 
+    KeyRange keyRange;
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
     float val (const juce::String& id) const { return apvts.getRawParameterValue (id)->load(); }

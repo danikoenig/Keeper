@@ -200,5 +200,6 @@ private:
     bool lastOwn = false;
     int lastMode = -1;
     bool showsFile = false;
+    int lastKeyBase = -1;
     friend class TapeView;
 };

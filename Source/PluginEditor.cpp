@@ -268,6 +268,7 @@ int PadGrid::padAt (Point<int> q) const { for (int i = 0; i < 16; ++i) if (padRe
 void PadGrid::paint (Graphics& g)
 {
     const auto& T = ed.T();
+    const int first = ed.proc.keyRange.note();
     for (int i = 0; i < 16; ++i)
     {
         const auto r = padRect (i);
@@ -306,14 +307,14 @@ void PadGrid::paint (Graphics& g)
         }
         g.setFont (ed.lnf.F (10.0f));
         g.setColour (T.textDim);
-        g.drawText (MidiMessage::getMidiNoteName (firstNote + i, true, true, 3), r.reduced (9.0f, 5.0f), Justification::topRight, false);
-        if (s == nullptr)
+        g.drawText (MidiMessage::getMidiNoteName (first + i, true, true, 3), r.reduced (9.0f, 5.0f), Justification::topRight, false);
+        if (const int gmAt = first + i - KeyRange::standard; s == nullptr && isPositiveAndBelow (gmAt, 16))
         {
             // was Standard-MIDI-Drums (GM) auf dieser Note spielen
             static const char* const gm[16] { "KICK", "RIM", "SNARE", "CLAP", "SNARE 2", "LOW TOM", "HAT", "LOW TOM 2",
                                               "PEDAL HAT", "MID TOM", "OPEN HAT", "MID TOM 2", "HIGH TOM", "CRASH", "HIGH TOM 2", "RIDE" };
             g.setColour (T.textDim.withAlpha (0.6f));
-            g.drawText (gm[i], r.reduced (9.0f, 5.0f), Justification::bottomLeft, false);
+            g.drawText (gm[gmAt], r.reduced (9.0f, 5.0f), Justification::bottomLeft, false);
         }
         if (s != nullptr && ed.proc.val (KeeperIds::pad (i, "own")) > 0.5f)
         {
@@ -560,14 +561,12 @@ KeeperEditor::KeeperEditor (KeeperProcessor& p)
     chokeBtn.setTooltip ("Pads in the same group cut each other off, like closed and open hi-hat");
     lockBtn.setTooltip ("On: RANDOM leaves this pad alone");
     keys.a.setTooltip ("The selected pad over the whole keyboard, C3 is the original pitch. KEEP stays on the button and the sustain pedal");
-    keys.b.setTooltip ("One sound per note, from C1");
     followBtn.setTooltip ("On: the pad you play by MIDI is selected, so its sound and envelope show on the right");
     keepAllBtn.onClick = [this] { proc.keepAll(); };
     clearAllBtn.onClick = [this] { for (int i = 0; i < numPads; ++i) proc.clearPad (i); };
     keepAllBtn.setTooltip ("Puts every new sound on the tape on the free pads, in the order you played them");
     dragKit.setTooltip ("Drag into an empty Drum Rack: one WAV per pad, with start, end, pitch, level and envelope. Saved in Music/KEEPER");
     menuBtn.onClick = [this] { showMenu(); };
-    keepBtn.setTooltip ("Puts the sound you played last on the next free pad. Also on the sustain pedal and MIDI note B0");
     allBtn.setTooltip ("This pad uses the envelope for all pads");
     ownBtn.setTooltip ("This pad gets its own envelope");
     tapeView.setTooltip ("Hold to listen, double-click to keep, or drag onto a pad. Mouse wheel zooms, Shift + wheel scrolls");
@@ -624,10 +623,13 @@ void KeeperEditor::showMenu()
     m.addSectionHeader ("THEME");
     const auto n = KeeperColours::themeNames();
     for (int i = 0; i < n.size(); ++i) m.addItem (i + 1, n[i], true, i == theme);
+    m.addSeparator();
+    proc.keyRange.addTo (m, "Pad 1", &lnf);
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (menuBtn).withMinimumWidth (180), [safe = Component::SafePointer<KeeperEditor> (this)] (int r)
     {
         if (safe == nullptr || r <= 0) return;
-        safe->proc.set ("theme", (float) (r - 1));
+        if (const auto t = safe->proc.keyRange.handle (r, "Pad 1"); t.isNotEmpty()) safe->proc.say (t);
+        else safe->proc.set ("theme", (float) (r - 1));
     });
 }
 
@@ -646,6 +648,15 @@ void KeeperEditor::timerCallback()
         lastVersion = proc.version.load();
         bindPad();
     }
+    if (const int kb = proc.keyRange.note(); kb != lastKeyBase)
+    {
+        if (lastKeyBase >= 0) proc.say ("PAD 1 ON " + KeyRange::name (kb));
+        lastKeyBase = kb;
+        keepBtn.setTooltip ("Puts the sound you played last on the next free pad. Also on the sustain pedal" + (kb > 0 ? " and MIDI note " + KeyRange::name (kb - 1) : String()));
+        keys.b.setTooltip ("One sound per note, from " + KeyRange::name (kb));
+        grid.repaint();
+    }
+    if (proc.keyRange.isLearning()) proc.say ("PRESS THE KEY FOR PAD 1");
     if (showsFile && ! proc.tape.paused()) { showsFile = false; tapeView.back = 0.0; }
     if (const int m = proc.gridOn() ? 1 : 0; m != lastMode)
     {

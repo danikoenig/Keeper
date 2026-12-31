@@ -36,7 +36,8 @@ CONTENT['en'] = {
     ('RANDOM', 'Throws random slices from the tape on all pads that are not kept. Works with HITS and GRID. UNDO goes back up to 20 throws.'),
     ('KEPT', 'Pads you filled yourself are kept, RANDOM leaves them alone. Press KEPT to hold a random pad, or to release one. Right-click a pad to keep or release all.')]),
   (O, 'PADS', [
-    ('16 PADS', 'C1 to D#2, C1 at the bottom left like in Ableton and Bitwig. Click or play by MIDI. Drag a pad onto another to swap them.'),
+    ('16 PADS', 'C1 to D#2 (standard), C1 at the bottom left like in Ableton and Bitwig. Click or play by MIDI. Drag a pad onto another to swap them.'),
+    ('KEYBOARD RANGE', 'Menu (three lines, top right): Pad 1 on C0, C1, C2, C3 or C4, for small keyboards. <b>Learn</b>: press the lowest key of your keyboard and pad 1 sits there. KEEP always sits one key below pad 1. It is saved with the project. <b>Start new instances on</b> makes it the start for KEEPER, CHOP, CHOPPER and Repetitor. Set it before you record: MIDI clips you already have play the old notes.'),
     ('DRUM NAMES', 'Empty pads show the standard MIDI drum of their note. Put your kick on C1 and your snare on D1, and standard MIDI drum files play your sounds.'),
     ('AUTO SELECT', 'The pad you play by MIDI is selected and shown on the right. Switch it off while a pattern runs.'),
     ('DRAG ALL PADS', 'Drag into a Drum Rack: one WAV per pad, with start, end, pitch, level and envelope. Single pads can be dragged out too. The files are saved in Music/KEEPER.'),
@@ -96,7 +97,8 @@ CONTENT['de'] = {
     ('RANDOM', 'Würfelt Slices vom Band auf alle Pads, die nicht behalten sind. Geht mit HITS und GRID. UNDO geht bis zu 20 Würfe zurück.'),
     ('KEPT', 'Pads, die du selbst belegt hast, sind behalten, RANDOM lässt sie in Ruhe. KEPT hält einen Wurf fest oder gibt ein Pad frei. Rechtsklick auf ein Pad: alle behalten oder freigeben.')]),
   (O, 'PADS', [
-    ('16 PADS', 'C1 bis D#2, C1 unten links wie in Ableton und Bitwig. Klicken oder per MIDI spielen. Ein Pad auf ein anderes ziehen tauscht die beiden.'),
+    ('16 PADS', 'C1 bis D#2 (Standard), C1 unten links wie in Ableton und Bitwig. Klicken oder per MIDI spielen. Ein Pad auf ein anderes ziehen tauscht die beiden.'),
+    ('KEYBOARD RANGE', 'Menü (drei Striche oben rechts): Pad 1 auf C0, C1, C2, C3 oder C4, für kleine Keyboards. <b>Learn</b>: die tiefste Taste deines Keyboards drücken, dort liegt dann Pad 1. KEEP liegt immer eine Taste unter Pad 1. Gespeichert wird es im Projekt. <b>Start new instances on</b> macht es zum Startwert für KEEPER, CHOP, CHOPPER und Repetitor. Vor dem Aufnehmen einstellen: Vorhandene MIDI-Clips spielen weiter die alten Noten.'),
     ('DRUM-NAMEN', 'Leere Pads zeigen die Standard-MIDI-Drum ihrer Note. Mit der Kick auf C1 und der Snare auf D1 spielen Standard-MIDI-Files deine Sounds.'),
     ('AUTO SELECT', 'Das Pad, das du per MIDI spielst, wird gewählt und rechts angezeigt. Ausschalten, wenn ein Pattern läuft.'),
     ('DRAG ALL PADS', 'Ins Drum Rack ziehen: ein WAV pro Pad, mit Start, Ende, Pitch, Level und Hüllkurve. Einzelne Pads gehen auch. Die Dateien liegen in Musik/KEEPER.'),

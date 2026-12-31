@@ -241,6 +241,8 @@ void KeeperProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi
 
     int done = 0;
     const bool keys = pKeys->load() > 0.5f;
+    keyRange.process (midi);
+    const int firstNote = keyRange.note(), keepNote = firstNote - 1;
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
@@ -687,6 +689,7 @@ File KeeperProcessor::exportPad (int p, const File& folder)
     if (s == nullptr) return {};
     KeeperProcessor off;
     off.stopTimer();
+    off.keyRange.set (KeyRange::standard);
     for (auto* q : getParameters())
         if (auto* a = dynamic_cast<AudioProcessorParameterWithID*> (q))
             if (auto* t = off.apvts.getParameter (a->paramID)) t->setValueNotifyingHost (q->getValue());
@@ -700,7 +703,7 @@ File KeeperProcessor::exportPad (int p, const File& folder)
     const double sp = std::exp2 ((double) val (pad (p, "pitch")) / 12.0);
     const int n = (int) (s->audio.getNumSamples() * jmax (0.0f, val (pad (p, "end")) - val (pad (p, "start"))) / sp) + 16;
     AudioBuffer<float> out (2, n), b (2, 512);
-    MidiBuffer m; m.addEvent (MidiMessage::noteOn (1, firstNote + p, 1.0f), 0);
+    MidiBuffer m; m.addEvent (MidiMessage::noteOn (1, KeyRange::standard + p, 1.0f), 0);
     out.clear();
     for (int i = 0; i < n; i += 512)
     {
@@ -727,6 +730,7 @@ void KeeperProcessor::getStateInformation (MemoryBlock& dest)
     state.removeChild (state.getChildWithName ("PADS"), nullptr);
     ValueTree t ("PADS");
     t.setProperty ("sel", uiPad, nullptr);
+    t.setProperty ("keyBase", keyRange.note(), nullptr);
     std::array<SoundPtr, numPads> cp;
     { SpinLock::ScopedLockType sl (padLock); cp = pads; }
     for (int i = 0; i < numPads; ++i)
@@ -750,6 +754,7 @@ void KeeperProcessor::setStateInformation (const void* data, int size)
     auto t = state.getChildWithName ("PADS");
     apvts.replaceState (state);
     uiPad = jlimit (0, numPads - 1, (int) t.getProperty ("sel", 0));
+    keyRange.set (t.getProperty ("keyBase", KeyRange::standard));
     std::array<SoundPtr, numPads> neu;
     std::array<bool, numPads> lock; lock.fill (true);
     int missing = 0;

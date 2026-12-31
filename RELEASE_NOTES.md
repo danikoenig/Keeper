@@ -2,6 +2,11 @@ Free sound catcher and sampler plug-in for macOS (Apple Silicon), VST3, Audio Un
 
 Play freely, keep only the good ones: KEEPER listens to the sidechain input and turns every sound into a slice.
 
+### v1.2.0
+- **KEYBOARD RANGE** in the menu (three lines, top right): puts pad 1 on C0, C1, C2, C3 or C4, so small keyboards reach the pads without octave buttons. KEEP moves along
+- **Learn**: press the lowest key of your keyboard and it lands there
+- **Start new instances on** remembers your choice for KEEPER, CHOP, CHOPPER and Repetitor. C1 stays the standard, older projects play as before
+
 ### v1.1.0
 - **GRID**: cuts by bars and beats instead of hits, for vocals, chord progressions and whole songs. Follows the bars of your DAW while you play, finds the tempo of files by itself, or cuts into 4 to 32 equal parts
 - **SNAP** moves grid lines to the hit next to them and evens out latency, **SHIFT** moves the whole grid. Cuts sit on zero crossings
